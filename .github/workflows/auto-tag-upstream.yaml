@@ -8,6 +8,7 @@ on:
 permissions:
   contents: write
   actions: write
+  packages: read
 
 concurrency: auto-tag-upstream
 
@@ -71,6 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.upstream.outputs.tag }}
+          REGISTRY_URL: https://ghcr.io
         run: |
           set -euo pipefail
           api_url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
@@ -80,6 +82,7 @@ jobs:
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             "$api_url/releases/tags/$TAG")
+          complete=false
           case "$status" in
             200)
               complete=$(jq -er --arg tag "$TAG" --arg jar "mcpserver-stdio-${TAG#v}-bundle.jar" '
@@ -89,8 +92,52 @@ jobs:
                   .draft == false and any(.assets[]; .name == $jar and .state == "uploaded" and (.size | type) == "number" and .size > 0)
                 end | tostring' "$response")
               if [ "$complete" = true ]; then
-                echo "Release $TAG already has its bundle"
-                exit 0
+                aliases_complete=$(python3 - "$TAG" <<'PY'
+          import base64
+          import json
+          import os
+          import re
+          import sys
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          tag = sys.argv[1]
+          registry = os.environ["REGISTRY_URL"]
+          image = os.environ["GITHUB_REPOSITORY"].lower()
+          query = urlencode({"service": "ghcr.io", "scope": f"repository:{image}:pull"})
+          credentials = base64.b64encode(f"{os.environ['GITHUB_ACTOR']}:{os.environ['GH_TOKEN']}".encode()).decode()
+          with urlopen(Request(f"{registry}/token?{query}", headers={"Authorization": f"Basic {credentials}"}), timeout=30) as response:
+              token = json.load(response)["token"]
+
+          def manifest(ref):
+              try:
+                  with urlopen(Request(f"{registry}/v2/{image}/manifests/{ref}", headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json",
+                  }), timeout=30) as response:
+                      digest = response.headers.get("Docker-Content-Digest", "")
+                      if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                          sys.exit(f"GHCR returned no valid manifest digest for {image}:{ref}")
+                      return digest
+              except HTTPError as error:
+                  if error.code != 404 or json.load(error)["errors"][0]["code"] not in ("MANIFEST_UNKNOWN", "NAME_UNKNOWN"):
+                      raise
+                  return ""
+
+          version_digest = manifest(tag.removeprefix("v"))
+          tag_digest = manifest(tag)
+          if version_digest and tag_digest and version_digest != tag_digest:
+              sys.exit(f"GHCR versioned tags for {image}:{tag} point to different digests")
+          if not (version_digest or tag_digest):
+              sys.exit(f"GHCR has no versioned image digest for published release {tag}")
+          print("true" if version_digest and tag_digest else "false")
+          PY
+                )
+                if [ "$aliases_complete" = true ]; then
+                  echo "Release $TAG already has its bundle and versioned image tags"
+                  exit 0
+                fi
               fi
               ;;
             404) ;;
@@ -100,17 +147,19 @@ jobs:
               ;;
           esac
 
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG"; then
-            echo "Tag $TAG already exists"
-          else
-            status=$?
-            if [ "$status" -ne 2 ]; then
-              exit "$status"
+          if [ "$complete" = false ]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG"; then
+              echo "Tag $TAG already exists"
+            else
+              status=$?
+              if [ "$status" -ne 2 ]; then
+                exit "$status"
+              fi
+              git config user.name "github-actions[bot]"
+              git config user.email "github-actions[bot]@users.noreply.github.com"
+              git tag -a "$TAG" -m "Upstream mcpserver release $TAG"
+              git push origin "refs/tags/$TAG"
             fi
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git tag -a "$TAG" -m "Upstream mcpserver release $TAG"
-            git push origin "refs/tags/$TAG"
           fi
 
           curl -sS --fail-with-body --max-time 30 \

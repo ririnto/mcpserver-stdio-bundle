@@ -106,44 +106,45 @@ jobs:
                   sys.exit(f"Immutable GitHub release {release['id']} for {tag} is missing {jar}")
 
           complete = release is not None and not release["draft"] and bundle is not None
-          digest = ""
-          aliases = []
-          if not complete:
-              registry = os.environ["REGISTRY_URL"]
-              image = repo.lower()
-              query = urlencode({"service": "ghcr.io", "scope": f"repository:{image}:pull"})
-              credentials = base64.b64encode(f"{os.environ['GITHUB_ACTOR']}:{secret}".encode()).decode()
-              with request(f"{registry}/token?{query}", {"Authorization": f"Basic {credentials}"}) as response:
-                  registry_token = json.load(response)["token"]
+          registry = os.environ["REGISTRY_URL"]
+          image = repo.lower()
+          query = urlencode({"service": "ghcr.io", "scope": f"repository:{image}:pull"})
+          credentials = base64.b64encode(f"{os.environ['GITHUB_ACTOR']}:{secret}".encode()).decode()
+          with request(f"{registry}/token?{query}", {"Authorization": f"Basic {credentials}"}) as response:
+              registry_token = json.load(response)["token"]
 
-              def manifest(reference):
-                  try:
-                      with request(f"{registry}/v2/{image}/manifests/{reference}", {
-                          "Authorization": f"Bearer {registry_token}",
-                          "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json",
-                      }) as response:
-                          value = response.headers.get("Docker-Content-Digest", "")
-                          if not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
-                              sys.exit(f"GHCR returned no valid manifest digest for {image}:{reference}")
-                          return value
-                  except HTTPError as error:
-                      if error.code == 404 and json.load(error)["errors"][0]["code"] in (
-                          "MANIFEST_UNKNOWN", "NAME_UNKNOWN",
-                      ):
-                          return ""
+          def manifest(reference):
+              try:
+                  with request(f"{registry}/v2/{image}/manifests/{reference}", {
+                      "Authorization": f"Bearer {registry_token}",
+                      "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json",
+                  }) as response:
+                      value = response.headers.get("Docker-Content-Digest", "")
+                      if not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
+                          sys.exit(f"GHCR returned no valid manifest digest for {image}:{reference}")
+                      return value
+              except HTTPError as error:
+                  if error.code != 404 or json.load(error)["errors"][0]["code"] not in ("MANIFEST_UNKNOWN", "NAME_UNKNOWN"):
                       raise
+                  return ""
 
-              version_digest = manifest(version)
-              tag_digest = manifest(tag)
-              if version_digest and tag_digest and version_digest != tag_digest:
-                  sys.exit(f"GHCR tags {image}:{version} and {image}:{tag} point to different digests")
-              digest = tag_digest or version_digest
-              if digest:
+          version_digest = manifest(version)
+          tag_digest = manifest(tag)
+          if version_digest and tag_digest and version_digest != tag_digest:
+              sys.exit(f"GHCR tags {image}:{version} and {image}:{tag} point to different digests")
+          digest = tag_digest or version_digest
+          if complete and not digest:
+              sys.exit(f"GHCR has no versioned image digest for published release {tag}")
+          aliases = []
+          if digest:
+              aliases = [ref for ref, value in ((version, version_digest), (tag, tag_digest)) if not value]
+              if not complete:
                   latest = manifest("latest")
                   if latest and latest != digest and release is None:
                       sys.exit(f"GHCR {image}:latest points elsewhere; registry state cannot show whether {tag} previously updated it")
-                  aliases = [ref for ref, value in ((version, version_digest), (tag, tag_digest), ("latest", latest)) if not value]
-                  print(f"Reusing GHCR image {image}@{digest}")
+                  if not latest:
+                      aliases.append("latest")
+              print(f"Reusing GHCR image {image}@{digest}")
 
           with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
               print(f"tag={tag}", f"version={version}", f"jar={jar}",
@@ -190,7 +191,7 @@ jobs:
           if-no-files-found: error
 
       - name: Log in to GitHub Container Registry
-        if: ${{ steps.release.outputs.complete == 'false' && (steps.release.outputs.image_digest == '' || steps.release.outputs.aliases != '') }}
+        if: ${{ steps.release.outputs.aliases != '' || (steps.release.outputs.complete == 'false' && steps.release.outputs.image_digest == '') }}
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -198,7 +199,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
-        if: ${{ steps.release.outputs.complete == 'false' && (steps.release.outputs.image_digest == '' || steps.release.outputs.aliases != '') }}
+        if: ${{ steps.release.outputs.aliases != '' || (steps.release.outputs.complete == 'false' && steps.release.outputs.image_digest == '') }}
         uses: docker/setup-buildx-action@v3
 
       - name: Build and push Docker image

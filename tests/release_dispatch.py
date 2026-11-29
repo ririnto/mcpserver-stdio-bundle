@@ -51,6 +51,8 @@ class _WorkflowTest(unittest.TestCase):
         create = next(step["name"] for step in release_steps if "action-gh-release" in step.get("uses", ""))
         repair = next(step for step in release_steps if "UPLOAD_URL" in step.get("env", {}))
         retag = next(step for step in release_steps if "ALIASES" in step.get("env", {}))
+        setup = next(step["name"] for step in release_steps if "setup-buildx-action" in step.get("uses", ""))
+        login = next(step["name"] for step in release_steps if "login-action" in step.get("uses", ""))
 
         release = None
         hide_draft = False
@@ -299,6 +301,68 @@ printf '%s\\n' "$*" >> docker.log
                         self.assertNotEqual(blocked.returncode, 0)
                         self.assertIn(error, blocked.stderr)
                         self.assertEqual(gh_output.read_text(), "")
+
+                release = {
+                    "id": 42, "tag_name": _TAG, "draft": False, "immutable": True,
+                    "assets": [{"name": _JAR, "state": "uploaded", "id": 7, "size": 10}],
+                }
+                docker_log = root / "docker.log"
+                before_writes = list(writes)
+                for missing, surviving, latest in (
+                    ("1.2.3", _TAG, "sha256:" + "b" * 64),
+                    (_TAG, "1.2.3", None),
+                ):
+                    with self.subTest(missing_published_alias=missing):
+                        manifests.clear()
+                        manifests[surviving] = _DIGEST
+                        if latest:
+                            manifests["latest"] = latest
+                        before = len(dispatches)
+                        retried = run(dispatch, TAG=_TAG)
+                        self.assertEqual(retried.returncode, 0, retried.stderr)
+                        self.assertEqual(dispatches[before:], [{"ref": "main", "inputs": {"tag": _TAG}}])
+                        selected, outputs = plan()
+                        self.assertEqual(selected, {login, setup, retag["name"]})
+                        before_docker = docker_log.read_text()
+                        run_step(retag, outputs)
+                        self.assertEqual(docker_log.read_text()[len(before_docker):],
+                                         f"buildx imagetools create --tag ghcr.io/fixture/repo:{missing} "
+                                         f"ghcr.io/fixture/repo@{_DIGEST}\n")
+                        self.assertEqual(writes, before_writes)
+
+                manifests.update({"1.2.3": _DIGEST, _TAG: _DIGEST})
+                before = len(dispatches)
+                before_docker = docker_log.read_text()
+                skipped = run(dispatch, TAG=_TAG)
+                self.assertEqual(skipped.returncode, 0, skipped.stderr)
+                self.assertEqual(len(dispatches), before)
+                self.assertEqual(plan()[0], set())
+                self.assertEqual(docker_log.read_text(), before_docker)
+                self.assertEqual(writes, before_writes)
+
+                for version_digest, tag_digest, status, message in (
+                    (_DIGEST, "sha256:" + "b" * 64, None, "point to different digests"),
+                    (_DIGEST, "invalid", None, "no valid manifest digest"),
+                    (_DIGEST, _DIGEST, 503, "503"),
+                    (None, None, None, "no versioned image digest"),
+                ):
+                    with self.subTest(version=version_digest, tag=tag_digest, http_status=status):
+                        manifests.clear()
+                        manifests["latest"] = _DIGEST
+                        manifests.update({ref: value for ref, value in (("1.2.3", version_digest),
+                                                                        (_TAG, tag_digest)) if value})
+                        manifest_error = status
+                        for step, variables in (
+                            (dispatch, {"TAG": _TAG}),
+                            (prepare["run"], {"GITHUB_EVENT_NAME": "workflow_dispatch", "INPUT_TAG": _TAG}),
+                        ):
+                            blocked = run(step, **variables)
+                            self.assertNotEqual(blocked.returncode, 0)
+                            self.assertIn(message, blocked.stderr)
+                            self.assertEqual(gh_output.read_text(), "")
+                            self.assertEqual(len(dispatches), before)
+                            self.assertEqual(docker_log.read_text(), before_docker)
+                            self.assertEqual(writes, before_writes)
 
                 release_error = 403
                 lookup_failed = run(dispatch, TAG=_TAG)
