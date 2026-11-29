@@ -18,7 +18,9 @@ Based on:
 
 ## Quick Start (MCP Config)
 
-Minimal MCP config examples for running this bundle via **stdio**.
+For GitHub Copilot, add one of these stdio configurations to `.mcp.json` at your workspace root or to your user `mcp-config.json`.
+The default user path is `~/.copilot/mcp-config.json`.
+See the [Copilot MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration#portable-configuration) for the portable format and configuration locations.
 
 ### Local JAR (recommended for direct exec)
 
@@ -31,7 +33,7 @@ Run a prebuilt artifact directly.
 
 ```json
 {
-  "server": {
+  "mcpServers": {
     "jetbrains": {
       "type": "stdio",
       "command": "java",
@@ -41,7 +43,8 @@ Run a prebuilt artifact directly.
       "args": [
         "-jar",
         "/absolute/path/to/mcpserver-stdio-<MCP_VERSION>-bundle.jar"
-      ]
+      ],
+      "tools": ["*"]
     }
   }
 }
@@ -59,7 +62,7 @@ Run a prebuilt artifact directly.
 
 ```json
 {
-  "server": {
+  "mcpServers": {
     "jetbrains": {
       "type": "stdio",
       "command": "docker",
@@ -81,7 +84,8 @@ Run a prebuilt artifact directly.
         "-e",
         "LANG",
         "ghcr.io/ririnto/mcpserver-stdio-bundle:latest"
-      ]
+      ],
+      "tools": ["*"]
     }
   }
 }
