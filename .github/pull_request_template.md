@@ -1,20 +1,33 @@
-## Problem and result
+# Pull request
 
-Explain the concrete problem and resulting behavior.
-Record acceptance criteria and link an issue when one exists.
+Remove this heading and the prompts before posting.
+Omit sections that do not apply.
 
-## Changes and preserved behavior
+## Why
 
-Describe the affected documentation, build, or workflow contracts.
-Identify any behavior change and confirm the scope excludes unrelated changes.
+State the problem and the expected result.
+Link the issue when one exists.
 
-## Verification and limitations
+## What changed
 
-List commands, outcomes, tested versions, and coverage.
-Distinguish executed, failed, and NOTRUN checks with reasons.
-Confirm relative links, examples, and rendered documentation when changing prose.
+Describe the changes and how they meet the acceptance criteria.
 
-## Review and delivery
+## Scope
 
-Record whole-PR review, required checks, and unresolved follow-ups before merging.
-Confirm `main` readback and task-owned cleanup after merging.
+Name the affected files or contracts and any boundaries relevant to review.
+
+## Tradeoffs
+
+Explain any decision that affects maintenance or leaves a limitation.
+
+## Blast Radius
+
+Identify who or what the changes affect.
+
+## Verification
+
+List the commands you ran, their outcomes, the versions, and the coverage.
+Mark any check you skipped as NOTRUN and give the reason.
+For documentation changes, check links, examples, and rendered Markdown.
+Record the review and required checks before merging.
+After merging, confirm the result on `main` and record task-owned cleanup.

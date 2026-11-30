@@ -1,6 +1,9 @@
 # Repository guidance
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before editing or delivering repository changes.
-Use [README.md](README.md) for the runtime, build, and release contracts.
-Keep documentation work separate from upstream runtime changes and live IDE calls.
-Preserve the Apache license, Gradle wrapper, and release behavior within documentation-only changes.
+Read the [contributor guide](CONTRIBUTING.md) before editing or delivering changes.
+Use the [README](README.md) for runtime, build, and release behavior.
+
+Keep upstream runtime changes outside documentation work.
+Keep live IDE calls outside documentation work.
+Keep the Apache license and Gradle wrapper intact in documentation changes.
+Preserve existing release behavior in those changes.
