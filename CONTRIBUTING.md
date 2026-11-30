@@ -1,16 +1,19 @@
 # Contributing
 
-Issues are optional for implementation, pull requests, and integration.
-Without an issue, record the problem, scope, and acceptance in the task or PR.
-Use the [bug report](.github/ISSUE_TEMPLATE/bug_report.yaml) or [maintenance template](.github/ISSUE_TEMPLATE/maintenance.yaml).
+You can implement a change and open and merge a PR without an issue.
+If you skip the issue, record the problem, scope, and criteria in the task or PR.
+To open an issue, use the [bug report] or the [maintenance template].
 Keep changes focused on the agreed scope.
-Use synthetic examples and remove credentials, personal paths, and private logs before publishing.
+Use synthetic examples.
+Remove credentials, personal paths, and private logs before publishing.
 
 ## Build and checks
 
-Install JDK 21, set `JAVA_HOME` to its installation directory, and use the checked-in Gradle wrapper.
-Install Python 3.11 or later for the stdio smoke check.
-Set `MCP_VERSION` to a published dependency version, such as `253.28294.334`.
+1. Install JDK 21.
+2. Set `JAVA_HOME` to the JDK installation directory.
+3. Install Python 3.11 or later for the stdio smoke check.
+4. Set `MCP_VERSION` to a published dependency version, such as `253.28294.334`.
+5. Run the checked-in Gradle wrapper and verify the bundle.
 
 ```sh
 MCP_VERSION=253.28294.334
@@ -20,22 +23,41 @@ python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "build/libs/mcpserver-
 git diff --check
 ```
 
-This repository bundles an upstream runtime.
-The smoke check runs the built JAR against a loopback SSE fixture.
-It checks MCP initialization and a clean process exit after stdin closes.
-Report commands, outcomes, tested versions, and coverage in the [PR template](.github/pull_request_template.md).
-Mark unavailable or excluded checks as NOTRUN with a reason.
-Use the [README](README.md#build-from-source) for local JAR and Docker build commands.
+The smoke check runs the upstream bundle against a loopback SSE fixture.
+It checks MCP initialization and a clean exit after stdin closes.
+See [Build from source](README.md#build-from-source) for JAR and Docker builds.
 
-For documentation changes, check:
+## Documentation checks
 
-- Relative links
-- JSON examples
-- Rendered headings, lists, and tables
+Use Node.js 24 and install the locked dependencies with pnpm.
+Pass file paths to the Markdown command to check only the files you changed.
 
-For workflow edits, parse YAML and inspect expressions and embedded scripts without executing publication steps.
-Run `python3 tests/release_dispatch.py` with Ruby, Bash, curl, and jq installed to check release dispatch and partial-publication recovery against a loopback fixture.
-Unless the task authorizes a change, preserve these release settings:
+```sh
+pnpm install --frozen-lockfile
+pnpm check:markdownlint-cli2
+pnpm check:markdownlint-rules
+pnpm check:typescript-scripts
+```
+
+- Check relative links and heading fragments.
+- Parse JSON examples.
+- Inspect rendered headings, lists, tables, and GitHub Alerts.
+
+## Workflow checks
+
+Parse the YAML and inspect the expressions and embedded scripts.
+Install Ruby, Bash, curl, and jq before running the release dispatch test.
+The loopback fixture tests dispatch and recovery after partial publication.
+
+```sh
+python3 tests/release_dispatch.py
+```
+
+> [!CAUTION]
+> Use the local fixture to verify release behavior.
+> Keep live release dispatch and image publication out of documentation checks.
+
+Preserve the following settings unless the task authorizes a change.
 
 - Triggers and schedules
 - Permissions
@@ -43,17 +65,18 @@ Unless the task authorizes a change, preserve these release settings:
 - Artifact names
 - Image tags
 
-Keep workflow filename consumers consistent when renaming files.
-GitHub supports `.yaml` and `.yml` workflow extensions, so use `.yaml` for this repository’s workflows.
-See [GitHub’s workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#about-yaml-syntax-for-workflows).
-Do not dispatch releases or publish images as a documentation check.
+Update references to a workflow file when you rename it.
+Use `.yaml` for repository workflows.
+GitHub also supports `.yml` in its [workflow syntax].
 
 ## Writing
 
-Put each complete prose sentence on its own source line.
+Start each prose sentence on a separate source line.
+Use separate sentences for independent clauses that would share a semicolon.
+Put at most one sentence in each table cell.
+Use lists for enumerations when readers need to scan the items or follow steps.
 Separate paragraphs with blank lines and preserve spaces between words.
-Keep independent sentences separate instead of joining them with punctuation.
-Preserve required content and syntax:
+Keep required content and syntax intact.
 
 - Code
 - Metadata
@@ -62,8 +85,9 @@ Preserve required content and syntax:
 - Table syntax
 - Licenses
 
-Exclude generated files and the Gradle wrapper from mechanical writing changes.
-Apply these rules to maintained documentation, contributor guidance, issue and PR prose, and commit bodies.
+Apply these rules to maintained docs, contributor guidance, and issue text.
+Use the same rules for PR text and commit bodies.
+Leave generated files and the Gradle wrapper out of prose edits.
 
 ## Commits and pull requests
 
@@ -79,8 +103,13 @@ Validate relative links and JSON examples.
 Live IDE and Docker integration checks are NOTRUN because this change covers documentation.
 ```
 
-Fill the PR template, record acceptance evidence, and link an issue when one exists.
-Open an ordinary PR from a feature branch and obtain review of the complete posted changes.
-Resolve blockers and satisfy current repository protection requirements before merging.
-Confirm the changes on `main` before closing any related issue.
-Remove completed task branches after verifying that `main` preserves their changes.
+1. Open an ordinary PR from a feature branch.
+2. Fill in the [PR template](.github/pull_request_template.md).
+3. Review the complete posted changes.
+4. Resolve blockers and meet the repository's merge requirements.
+5. Confirm the changes on `main` before closing the linked issue, if any.
+6. Remove the task branch after confirming that `main` contains its changes.
+
+[bug report]: .github/ISSUE_TEMPLATE/bug_report.yaml
+[maintenance template]: .github/ISSUE_TEMPLATE/maintenance.yaml
+[workflow syntax]: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#about-yaml-syntax-for-workflows

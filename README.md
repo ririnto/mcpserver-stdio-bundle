@@ -1,26 +1,33 @@
 # mcpserver-stdio-bundle
 
-Use this bundled `shadowJar` artifact to connect MCP clients to the **JetBrains IDE MCP Server** over **stdio**.
+Use the bundled `shadowJar` to connect an MCP client over stdio.
+The bundle forwards requests to the JetBrains IDE MCP Server.
 
 ## How it works
 
-MCP Client ⇄ (stdio) ⇄ `mcpserver-stdio-bundle` ⇄ (SSE/HTTP) ⇄ JetBrains IDE MCP Server
+```text
+MCP Client <-> (stdio) <-> mcpserver-stdio-bundle
+mcpserver-stdio-bundle <-> (SSE/HTTP) <-> JetBrains IDE MCP Server
+```
 
-Enable the IDE MCP Server in your JetBrains IDE before starting this bundle.
-The bundle connects to that server and opens no IDE MCP Server port.
+> [!IMPORTANT]
+> Enable the IDE MCP Server in your JetBrains IDE before starting the bundle.
+> The bundle connects to that server and opens no IDE MCP Server port.
 
-Based on:
-
-* `com.jetbrains.intellij.mcpserver:mcpserver-stdio`
-* [https://mvnrepository.com/artifact/com.jetbrains.intellij.mcpserver/mcpserver-stdio](https://mvnrepository.com/artifact/com.jetbrains.intellij.mcpserver/mcpserver-stdio)
+The bundle packages `com.jetbrains.intellij.mcpserver:mcpserver-stdio`.
+See the [upstream dependency] for published versions.
 
 ---
 
 ## Quick Start (MCP Config)
 
-For GitHub Copilot, add one of these stdio configurations to `.mcp.json` at your workspace root or to your user `mcp-config.json`.
+For GitHub Copilot, add a stdio configuration in one of these files.
+
+* `.mcp.json` at your workspace root
+* Your user `mcp-config.json`
+
 The default user path is `~/.copilot/mcp-config.json`.
-See the [Copilot MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration#portable-configuration) for the portable format and configuration locations.
+See the [Copilot MCP configuration reference] for the portable format and paths.
 
 ### Local JAR (recommended for direct exec)
 
@@ -28,8 +35,8 @@ Run a prebuilt artifact directly.
 
 * Set `IJ_MCP_SERVER_PORT` to the **JetBrains IDE MCP Server** port.
 * Use an **absolute path** to the JAR.
-* Java runtime must be **JDK 21+**.
-* Check [GitHub Releases](https://github.com/ririnto/mcpserver-stdio-bundle/releases) for `mcpserver-stdio-<MCP_VERSION>-bundle.jar`.
+* Use JDK 21 or later.
+* Find `mcpserver-stdio-<MCP_VERSION>-bundle.jar` in [GitHub Releases].
 
 ```json
 {
@@ -52,11 +59,14 @@ Run a prebuilt artifact directly.
 
 ### Docker (GHCR)
 
-* `--network host` is required so the container can reach the **JetBrains IDE MCP Server** on the host.
-* Use Docker Engine on Linux, or enable host networking in Docker Desktop 4.34 or later.
-* Follow the [Docker host networking setup and limitations](https://docs.docker.com/engine/network/drivers/host/).
-* Without host networking, `127.0.0.1` refers to the container and cannot reach your host IDE.
-* Prefer the Local JAR configuration if your Docker setup cannot share host networking.
+> [!CAUTION]
+> Pass `--network host` to reach the JetBrains IDE MCP Server on the host.
+> Without host networking, `127.0.0.1` points to the container.
+> Use the Local JAR configuration if Docker cannot share the host network.
+
+* On Linux, use Docker Engine.
+* On Docker Desktop 4.34 or later, enable host networking.
+* Follow the [Docker host networking setup and limitations].
 * Set `IJ_MCP_SERVER_PORT` explicitly to match your IDE configuration.
 * `TZ` and `LANG` are optional but help with consistent timestamps and UTF-8 output.
 
@@ -98,21 +108,23 @@ That override can cause unexpected behavior.
 
 ## What is `IJ_MCP_SERVER_PORT`?
 
-`IJ_MCP_SERVER_PORT` identifies your running **JetBrains IDE MCP Server** port, for example in IntelliJ IDEA, PyCharm, or WebStorm.
+Set `IJ_MCP_SERVER_PORT` to the JetBrains IDE MCP Server port.
+The server can run in IntelliJ IDEA, PyCharm, or WebStorm.
 This bundle opens no port of its own.
 
 You can confirm the port in your IDE:
 
-* **Settings > Tools > MCP Server**
+1. Open **Settings > Tools > MCP Server**.
+2. Check the endpoint shown next to **Enable MCP Server**.
 
-    * **Enable MCP Server:** `http://127.0.0.1:64342/sse`
+For example, the endpoint can be `http://127.0.0.1:64342/sse`.
 
 If your IDE shows a different port, use that value for `IJ_MCP_SERVER_PORT`.
 
 ### Important behavior difference (Docker vs Local JAR)
 
-* **Docker image:** `IJ_MCP_SERVER_PORT` defaults to `64342` if you don’t provide it.
-* **Local JAR via MCP config:** set `IJ_MCP_SERVER_PORT` because the configuration supplies no default.
+* The Docker image defaults `IJ_MCP_SERVER_PORT` to `64342`.
+* The Local JAR configuration requires an explicit `IJ_MCP_SERVER_PORT`.
 
 ---
 
@@ -145,7 +157,7 @@ Symptoms:
 Fix:
 
 * Use an absolute path in your MCP config.
-* Confirm the file name matches what you built: `mcpserver-stdio-<MCP_VERSION>-bundle.jar`
+* Check that the file name is `mcpserver-stdio-<MCP_VERSION>-bundle.jar`.
 
 ### 3) Wrong `IJ_MCP_SERVER_PORT` (most common)
 
@@ -156,11 +168,9 @@ Symptoms:
 
 Fix:
 
-* Verify the port in your IDE:
-
-    * **Settings > Tools > MCP Server**
-    * **Enable MCP Server:** `http://127.0.0.1:64342/sse`
-* Set `IJ_MCP_SERVER_PORT` to that port (e.g., `64342`).
+1. Open **Settings > Tools > MCP Server** in your IDE.
+2. Read the port shown next to **Enable MCP Server**.
+3. Set `IJ_MCP_SERVER_PORT` to that port, such as `64342`.
 
 ### 4) Docker networking issues
 
@@ -195,10 +205,11 @@ MCP_VERSION=253.28294.334
 test -f "build/libs/mcpserver-stdio-${MCP_VERSION}-bundle.jar"
 ```
 
-Gradle writes `build/libs/mcpserver-stdio-<MCP_VERSION>-bundle.jar` with its dependencies and merged service files.
+Gradle writes `build/libs/mcpserver-stdio-<MCP_VERSION>-bundle.jar`.
+The JAR includes dependencies and merged service files.
 Run that JAR using the Local JAR configuration above.
 
-For a local Docker build, pass the versioned JAR path to `JAR_FILE`:
+For a local Docker build, pass the versioned JAR path to `JAR_FILE`.
 
 ```sh
 docker build \
@@ -206,7 +217,7 @@ docker build \
   -t "mcpserver-stdio-bundle:${MCP_VERSION}" .
 ```
 
-The Dockerfile’s default `JAR_FILE` omits the version and differs from the Gradle output.
+The Dockerfile's default `JAR_FILE` omits the version.
 The release workflow supplies this build argument.
 A successful build does not verify a live IDE connection.
 
@@ -223,21 +234,29 @@ It publishes the versioned bundle JAR and Linux amd64/arm64 Docker images.
 | Git tag `v<MCP_VERSION>` | The release workflow builds this tagged source. |
 | Image tag `<MCP_VERSION>` | Use this tag for the bundled dependency version. |
 | Image tag `v<MCP_VERSION>` | Use this alias matching the Git tag. |
-| Image tag `latest` | The release workflow updates this alias on each successful image publication. |
+| Image tag `latest` | This alias tracks the last published image. |
 
-The [auto-tag workflow](.github/workflows/auto-tag-upstream.yaml) checks upstream metadata every 12 hours.
-For a new version, it creates a Git tag and dispatches the [release workflow](.github/workflows/release-on-tag.yaml).
-The release workflow also accepts tag pushes and manual dispatch with a tag input.
-Inspect [GitHub Releases](https://github.com/ririnto/mcpserver-stdio-bundle/releases) for published versions and artifact names.
+The [auto-tag workflow] checks upstream metadata every 12 hours.
+For a new version, it creates a Git tag and dispatches the [release workflow].
+The release workflow also accepts tag pushes and manual dispatch with a tag.
+See [GitHub Releases] for published versions and artifact names.
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) for checks, writing conventions, and issue and PR templates.
+Read the [contributor guide](CONTRIBUTING.md) for checks and writing conventions.
+It also links to the issue and PR templates.
 
 ---
 
 ## License
 
-Distributed under the Apache License, Version 2.0, in accordance with the license of the JetBrains `intellij-community` repository:
+Distributed under the Apache License, Version 2.0.
+The [JetBrains `intellij-community` repository] uses the same license.
 
-* [https://github.com/JetBrains/intellij-community](https://github.com/JetBrains/intellij-community)
+[upstream dependency]: https://mvnrepository.com/artifact/com.jetbrains.intellij.mcpserver/mcpserver-stdio
+[Copilot MCP configuration reference]: https://code.visualstudio.com/docs/agents/reference/mcp-configuration#portable-configuration
+[GitHub Releases]: https://github.com/ririnto/mcpserver-stdio-bundle/releases
+[Docker host networking setup and limitations]: https://docs.docker.com/engine/network/drivers/host/
+[auto-tag workflow]: .github/workflows/auto-tag-upstream.yaml
+[release workflow]: .github/workflows/release-on-tag.yaml
+[JetBrains `intellij-community` repository]: https://github.com/JetBrains/intellij-community
