@@ -1,0 +1,19 @@
+{
+  "name": "mcpserver-stdio-bundle",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "check:markdownlint-cli2": "node scripts/check-markdown.ts",
+    "check:typescript-scripts": "node scripts/check-typescript-scripts.ts",
+    "check:markdownlint-rules": "vitest run rules"
+  },
+  "devDependencies": {
+    "markdownlint": "^0.42.2",
+    "markdownlint-cli2": "^0.24.2",
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
+  }
+}
