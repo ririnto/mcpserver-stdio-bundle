@@ -19,6 +19,22 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Set up pnpm
+        run: npm install --global pnpm@12.25.1
+
+      - name: Run documentation checks
+        shell: bash
+        run: |-
+          pnpm install --frozen-lockfile
+          pnpm check:markdownlint-cli2
+          pnpm check:markdownlint-rules
+          pnpm check:typescript-scripts
+
       - name: Check release dispatch behavior
         run: python3 tests/release_dispatch.py
 
