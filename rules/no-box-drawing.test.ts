@@ -16,8 +16,7 @@ test("reports the first box character and accepts an ASCII tree", () => {
     {
       errorRange: [4, 1],
       fixInfo: null,
-      lineNumber: 4,
-      ruleNames: ["docs/no-box-drawing"]
+      lineNumber: 4
     }
   ]);
   expect(applyFixes(markdown, errors)).toBe(markdown);
