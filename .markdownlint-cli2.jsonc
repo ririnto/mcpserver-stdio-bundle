@@ -12,7 +12,9 @@
       ]
     },
     "docs/prose-format": true,
+    "docs/relative-link-targets": true,
     "docs/table-separators": true,
+    "docs/valid-json-examples": true,
     "no-duplicate-heading": {
       "siblings_only": true
     },
@@ -38,8 +40,10 @@
     "rules/no-em-dash.ts",
     "rules/no-relative-skill-links.ts",
     "rules/prose-format.ts",
+    "rules/relative-link-targets.ts",
     "rules/skill-frontmatter.ts",
-    "rules/table-separators.ts"
+    "rules/table-separators.ts",
+    "rules/valid-json-examples.ts"
   ],
   "gitignore": true
 }

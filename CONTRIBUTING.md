@@ -39,9 +39,7 @@ pnpm check:markdownlint-rules
 pnpm check:typescript-scripts
 ```
 
-- Check relative links and heading fragments.
-- Parse JSON examples.
-- Inspect rendered headings, lists, tables, and GitHub Alerts.
+Review rendered Markdown and cross-file heading fragments.
 
 ## Workflow checks
 
