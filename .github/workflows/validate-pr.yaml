@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 env:
-  MCP_VERSION: '253.28294.334'
+  ORG_GRADLE_PROJECT_mcpVersion: '253.28294.334'
 
 jobs:
   validate:
@@ -48,6 +48,6 @@ jobs:
       - name: Build and smoke test bundle
         shell: bash
         run: |-
-          ./gradlew --no-daemon clean build -PmcpVersion="$MCP_VERSION"
-          test -f "build/libs/mcpserver-stdio-${MCP_VERSION}-bundle.jar"
-          python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "build/libs/mcpserver-stdio-${MCP_VERSION}-bundle.jar"
+          ./gradlew --no-daemon clean build -PmcpVersion="$ORG_GRADLE_PROJECT_mcpVersion"
+          test -f "build/libs/mcpserver-stdio-${ORG_GRADLE_PROJECT_mcpVersion}-bundle.jar"
+          python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "build/libs/mcpserver-stdio-${ORG_GRADLE_PROJECT_mcpVersion}-bundle.jar"
