@@ -12,16 +12,19 @@ Remove credentials, personal paths, and private logs before publishing.
 1. Install JDK 21.
 2. Set `JAVA_HOME` to the JDK installation directory.
 3. Install Python 3.11 or later for the stdio smoke check.
-4. Set `MCP_VERSION` to a published dependency version, such as `253.28294.334`.
+4. Choose a published dependency version, such as `253.28294.334`.
 5. Run the checked-in Gradle wrapper and verify the bundle.
 
 ```sh
-MCP_VERSION=253.28294.334
-./gradlew --no-daemon clean build -PmcpVersion="$MCP_VERSION"
-test -f "build/libs/mcpserver-stdio-${MCP_VERSION}-bundle.jar"
-python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "build/libs/mcpserver-stdio-${MCP_VERSION}-bundle.jar"
+mcp_version=253.28294.334
+./gradlew --no-daemon clean build -PmcpVersion="$mcp_version"
+test -f "build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
+python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
 git diff --check
 ```
+
+PR validation uses Gradle's `ORG_GRADLE_PROJECT_mcpVersion` in place of `MCP_VERSION`.
+The explicit `-PmcpVersion` keeps the pinned version at the same priority.
 
 The smoke check runs the upstream bundle against a loopback SSE fixture.
 It checks MCP initialization and a clean exit after stdin closes.

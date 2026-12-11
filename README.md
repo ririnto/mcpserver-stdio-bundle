@@ -36,7 +36,7 @@ Run a prebuilt artifact directly.
 * Set `IJ_MCP_SERVER_PORT` to the **JetBrains IDE MCP Server** port.
 * Use an **absolute path** to the JAR.
 * Use JDK 21 or later.
-* Find `mcpserver-stdio-<MCP_VERSION>-bundle.jar` in [GitHub Releases].
+* Find `mcpserver-stdio-<version>-bundle.jar` in [GitHub Releases].
 
 ```json
 {
@@ -49,7 +49,7 @@ Run a prebuilt artifact directly.
       },
       "args": [
         "-jar",
-        "/absolute/path/to/mcpserver-stdio-<MCP_VERSION>-bundle.jar"
+        "/absolute/path/to/mcpserver-stdio-<version>-bundle.jar"
       ],
       "tools": ["*"]
     }
@@ -157,7 +157,7 @@ Symptoms:
 Fix:
 
 * Use an absolute path in your MCP config.
-* Check that the file name is `mcpserver-stdio-<MCP_VERSION>-bundle.jar`.
+* Check that the file name is `mcpserver-stdio-<version>-bundle.jar`.
 
 ### 3) Wrong `IJ_MCP_SERVER_PORT` (most common)
 
@@ -197,15 +197,17 @@ Checklist:
 
 Install JDK 21 and use the checked-in Gradle wrapper.
 Choose a published `mcpserver-stdio` dependency version, such as `253.28294.334`.
-The build requires `-PmcpVersion` and has no default dependency version.
+Gradle requires the `mcpVersion` project property and sets no default.
+PR validation now sets `ORG_GRADLE_PROJECT_mcpVersion`, not `MCP_VERSION`.
+The example below passes the property explicitly with `-PmcpVersion`.
 
 ```sh
-MCP_VERSION=253.28294.334
-./gradlew --no-daemon clean shadowJar -PmcpVersion="$MCP_VERSION"
-test -f "build/libs/mcpserver-stdio-${MCP_VERSION}-bundle.jar"
+mcp_version=253.28294.334
+./gradlew --no-daemon clean shadowJar -PmcpVersion="$mcp_version"
+test -f "build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
 ```
 
-Gradle writes `build/libs/mcpserver-stdio-<MCP_VERSION>-bundle.jar`.
+Gradle writes `build/libs/mcpserver-stdio-<version>-bundle.jar`.
 The JAR includes dependencies and merged service files.
 Run that JAR using the Local JAR configuration above.
 
@@ -213,8 +215,8 @@ For a local Docker build, pass the versioned JAR path to `JAR_FILE`.
 
 ```sh
 docker build \
-  --build-arg "JAR_FILE=build/libs/mcpserver-stdio-${MCP_VERSION}-bundle.jar" \
-  -t "mcpserver-stdio-bundle:${MCP_VERSION}" .
+  --build-arg "JAR_FILE=build/libs/mcpserver-stdio-${mcp_version}-bundle.jar" \
+  -t "mcpserver-stdio-bundle:${mcp_version}" .
 ```
 
 The Dockerfile's default `JAR_FILE` omits the version.
@@ -225,15 +227,15 @@ A successful build does not verify a live IDE connection.
 
 ## Release
 
-Use Git tags named `v<MCP_VERSION>`, for example `v253.28294.334`.
+Use Git tags named `v<version>`, for example `v253.28294.334`.
 The release workflow removes `v` before passing the dependency version to Gradle.
 It publishes the versioned bundle JAR and Linux amd64/arm64 Docker images.
 
 | Reference | Meaning |
 | :--- | --- |
-| Git tag `v<MCP_VERSION>` | The release workflow builds this tagged source. |
-| Image tag `<MCP_VERSION>` | Use this tag for the bundled dependency version. |
-| Image tag `v<MCP_VERSION>` | Use this alias matching the Git tag. |
+| Git tag `v<version>` | The release workflow builds this tagged source. |
+| Image tag `<version>` | Use this tag for the bundled dependency version. |
+| Image tag `v<version>` | Use this alias matching the Git tag. |
 | Image tag `latest` | This alias tracks the last published image. |
 
 The [auto-tag workflow] checks upstream metadata every 12 hours.
