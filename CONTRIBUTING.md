@@ -7,6 +7,15 @@ Keep changes focused on the agreed scope.
 Use synthetic examples.
 Remove credentials, personal paths, and private logs before publishing.
 
+Start with the local checks for each part of your change.
+
+- Bundle packaging in `build.gradle.kts`: [Build and checks](#build-and-checks)
+- Markdown files: [Documentation checks](#documentation-checks)
+- GitHub Actions workflows: [Workflow checks](#workflow-checks)
+
+[PR validation](.github/workflows/validate-pr.yaml) runs the pnpm checks,
+release dispatch test, bundle build, and smoke check even for docs-only edits.
+
 ## Build and checks
 
 1. Install JDK 21.
