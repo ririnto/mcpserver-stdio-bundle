@@ -91,8 +91,14 @@ const test = base.extend("fixture", async ({}, { onCleanup }) => {
     }
     return current();
   });
-  api.get(releases, async () => state.published ? [current()] : []);
-  api.get("/token", async () => ({ token: "fixture-pull-token" }));
+  api.get(releases, async request => {
+    expect(request.query).toEqual({ per_page: "100", page: "1" });
+    return state.published ? [current()] : [];
+  });
+  api.get("/token", async request => {
+    expect(request.query).toMatchObject({ service: "ghcr.io", scope: "repository:fixture/repo:pull" });
+    return { token: "fixture-pull-token" };
+  });
   api.get<{ Params: { ref: string } }>("/v2/fixture/repo/manifests/:ref", async (request, reply) => {
     if (state.manifestError) {
       return reply.code(state.manifestError).send();
@@ -115,7 +121,7 @@ const test = base.extend("fixture", async ({}, { onCleanup }) => {
     }
     const asset = { name: jar, state: "uploaded", size: request.body.length, id: 7 };
     state.assets.push(asset);
-    return asset;
+    return reply.code(201).send(asset);
   });
   api.delete(`${releases}/assets/7`, async (_, reply) => {
     state.writes.push("delete");
