@@ -36,7 +36,7 @@ jobs:
           pnpm check:typescript-scripts
 
       - name: Check release dispatch behavior
-        run: python3 tests/release_dispatch.py
+        run: pnpm check:release
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
