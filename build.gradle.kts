@@ -14,8 +14,15 @@ repositories {
 val mcpVersion: String = findProperty("mcpVersion") as? String
     ?: error("Missing -PmcpVersion=... (example: -PmcpVersion=253.28294.334)")
 
+val useStdioBridge = mcpVersion.startsWith("263.")
+
 dependencies {
-    runtimeOnly("com.jetbrains.intellij.mcpserver:mcpserver-stdio:${mcpVersion}")
+    implementation("com.jetbrains.intellij.mcpserver:mcpserver-stdio:$mcpVersion")
+    if (useStdioBridge) {
+        implementation("io.ktor:ktor-http-jvm:3.6.0") {
+            isTransitive = false
+        }
+    }
 }
 
 tasks {
@@ -29,7 +36,11 @@ tasks {
         archiveVersion.set(mcpVersion)
         mergeServiceFiles()
         manifest {
-            attributes["Main-Class"] = "com.intellij.mcpserver.stdio.McpStdioRunnerKt"
+            attributes["Main-Class"] = if (useStdioBridge) {
+                "io.github.ririnto.StdioBridge"
+            } else {
+                "com.intellij.mcpserver.stdio.McpStdioRunnerKt"
+            }
         }
     }
     test {
@@ -41,5 +52,10 @@ tasks {
 }
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(if (useStdioBridge) 25 else 21)
+    if (useStdioBridge) {
+        sourceSets.named("main") {
+            kotlin.srcDir("src/263/kotlin")
+        }
+    }
 }
