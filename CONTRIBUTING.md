@@ -56,11 +56,12 @@ Review rendered Markdown and cross-file heading fragments.
 ## Workflow checks
 
 Parse the YAML and inspect the expressions and embedded scripts.
-Install Ruby, Bash, curl, and jq before running the release dispatch test.
+Install the [Node.js dependencies](#documentation-checks).
+The workflow scripts require Python 3.11 or later, Git, Bash, curl, and jq.
 The loopback fixture tests dispatch and recovery after partial publication.
 
 ```sh
-python3 tests/release_dispatch.py
+pnpm check:release
 ```
 
 > [!CAUTION]

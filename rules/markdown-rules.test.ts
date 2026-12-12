@@ -7,33 +7,12 @@ import noRelativeSkillLinks from "./no-relative-skill-links.ts";
 import skillFrontmatter from "./skill-frontmatter.ts";
 import tableSeparators from "./table-separators.ts";
 
-interface Violation {
-  readonly detail: string | null;
-  readonly lineNumber: number | null;
-  readonly range: number[] | null;
-}
-
-const violations = (
-  rule: Rule,
-  input: string,
-  name = "input"
-): { fixed: string; found: Violation[] } => {
-  const [ruleName] = rule.names;
-  const errors =
-    lint({
-      config: { default: false, [ruleName ?? ""]: true },
-      customRules: [rule],
-      strings: { [name]: input }
-    })[name] ?? [];
-  return {
-    fixed: applyFixes(input, errors),
-    found: errors.map((error) => ({
-      detail: error.errorDetail,
-      lineNumber: error.lineNumber,
-      range: error.errorRange
-    }))
-  };
-};
+const violations = (rule: Rule, input: string, name = "input") =>
+  lint({
+    config: { default: false, [rule.names[0]]: true },
+    customRules: [rule],
+    strings: { [name]: input }
+  })[name] ?? [];
 
 describe("docs/table-separators", () => {
   test("accepts exact separators and alignment markers", () => {
@@ -41,21 +20,19 @@ describe("docs/table-separators", () => {
       violations(
         tableSeparators,
         "| A | B | C | D |\n| --- | :--- | ---: | :---: |\n| 1 | 2 | 3 | 4 |\n"
-      ).found
+      )
     ).toEqual([]);
   });
 
   test("reports short, long, and misaligned separator cells", () => {
-    const { found, fixed } = violations(
-      tableSeparators,
-      "| A | B | C | D |\n| -- | ----- | :-: | ---: |\n| 1 | 2 | 3 | 4 |\n"
-    );
+    const input = "| A | B | C | D |\n| -- | ----- | :-: | ---: |\n| 1 | 2 | 3 | 4 |\n";
+    const found = violations(tableSeparators, input);
     expect(found).toMatchObject([
-      { lineNumber: 2, range: [3, 2] },
-      { lineNumber: 2, range: [8, 5] },
-      { lineNumber: 2, range: [17, 1] }
+      { lineNumber: 2, errorRange: [3, 2] },
+      { lineNumber: 2, errorRange: [8, 5] },
+      { lineNumber: 2, errorRange: [17, 1] }
     ]);
-    expect(fixed).toBe(
+    expect(applyFixes(input, found)).toBe(
       "| A | B | C | D |\n| --- | --- | :---: | ---: |\n| 1 | 2 | 3 | 4 |\n"
     );
   });
@@ -65,13 +42,13 @@ describe("docs/table-separators", () => {
       violations(
         tableSeparators,
         "| A | B |\n| --- | --- |\n| - | - |\n| -- | ---- |\n"
-      ).found
+      )
     ).toEqual([]);
   });
 
   test("ignores lines that look like tables inside fenced code", () => {
     expect(
-      violations(tableSeparators, "```markdown\n| A |\n| - |\n```\n").found
+      violations(tableSeparators, "```markdown\n| A |\n| - |\n```\n")
     ).toEqual([]);
   });
 
@@ -83,65 +60,71 @@ describe("docs/table-separators", () => {
     ["reference.md", "---\ngenerated: true\n---\n\n"]
   ])("preserves protected tables in %s", (name, prefix) => {
     const source = `${prefix}| A |\n| :-----: |\n| 1 |\n`;
-    expect(violations(tableSeparators, source, name)).toEqual({
-      fixed: source,
-      found: []
-    });
+    expect(violations(tableSeparators, source, name)).toEqual([]);
   });
 
   test("checks pipeless tables", () => {
     expect(
-      violations(tableSeparators, "A | B\n-- | ---\n1 | 2\n").found
-    ).toMatchObject([{ lineNumber: 2, range: [1, 2] }]);
+      violations(tableSeparators, "A | B\n-- | ---\n1 | 2\n")
+    ).toMatchObject([{ lineNumber: 2, errorRange: [1, 2] }]);
   });
 
   test("checks tables nested in a blockquote", () => {
     expect(
-      violations(tableSeparators, "> | A |\n> | - |\n> | 1 |\n").found
-    ).toMatchObject([{ lineNumber: 2, range: [5, 1] }]);
+      violations(tableSeparators, "> | A |\n> | - |\n> | 1 |\n")
+    ).toMatchObject([{ lineNumber: 2, errorRange: [5, 1] }]);
   });
 });
 
 describe("authored Markdown diagnostics", () => {
   test.each([
-    ["../other/%53KILL.md", 19],
-    ["../other/SKILL%2Emd", 19],
-    ["../other/SKILL%2emd", 19],
-    ["../other/%53%4b%49%4c%4c%2e%6d%64", 33],
-    ["../other/SKILL%2emd?view=1#intro", 32],
-    ["<../other/SKILL%2emd>", 21],
-    ["../other/SKILL.md?view=%0Afoo", 29],
-    ["../other/SKILL.md?view=%0Dfoo", 29],
-    ["../other/SKILL.md#%0Aintro", 26],
-    ["../other/SKILL%2Emd?%0Aview=1", 29],
-    ["h%74tps:/other/SKILL.md", 23],
-    ["h%74tp:target/SKILL.md", 22]
-  ] as const)(
-    "reports encoded skill destination %s at its source range",
-    (target, length) => {
+    "../other/SKILL.md",
+    "../other/%53KILL.md",
+    "../%ZZ/SKILL.md",
+    "../other/SKILL%2Emd",
+    "../other/SKILL%2emd",
+    "../other/%53%4b%49%4c%4c%2e%6d%64",
+    "../other/SKILL%2emd?view=1#intro",
+    "<../other/SKILL%2emd>",
+    "../other/SKILL.md?view=%0Afoo",
+    "../other/SKILL.md?view=%0Dfoo",
+    "../other/SKILL.md#%0Aintro",
+    "../other/SKILL%2Emd?%0Aview=1",
+    "h%74tps:/other/SKILL.md",
+    "h%74tp:target/SKILL.md"
+  ])(
+    "reports skill destination %s at its source range",
+    (target) => {
       const input = `Use [skill](${target}).\n`;
-      expect(violations(noRelativeSkillLinks, input)).toEqual({
-        fixed: input,
-        found: [{ detail: null, lineNumber: 1, range: [13, length] }]
-      });
+      const findings = violations(noRelativeSkillLinks, input);
+      expect(findings).toMatchObject([
+        { errorDetail: null, lineNumber: 1, errorRange: [13, target.length] }
+      ]);
+      expect(applyFixes(input, findings)).toBe(input);
     }
   );
 
   test.each([
-    ["../other/%53KILL.md", 19],
-    ["../other/SKILL%2emd?view=%0Afoo", 31]
-  ] as const)(
-    "reports encoded reference destination %s at its source range",
-    (target, length) => {
+    "../other/SKILL.md",
+    "../other/%53KILL.md",
+    "../other/SKILL%2emd?view=%0Afoo"
+  ])(
+    "reports reference destination %s at its source range",
+    (target) => {
       const input = `Use [skill][s].\n\n[s]: ${target}\n`;
-      expect(violations(noRelativeSkillLinks, input)).toEqual({
-        fixed: input,
-        found: [{ detail: null, lineNumber: 3, range: [6, length] }]
-      });
+      const findings = violations(noRelativeSkillLinks, input);
+      expect(findings).toMatchObject([
+        { errorDetail: null, lineNumber: 3, errorRange: [6, target.length] }
+      ]);
+      expect(applyFixes(input, findings)).toBe(input);
     }
   );
 
   test.each([
+    "Use [guide][g].\n\n[g]: ../guide.md\n",
+    "Use [skill](https://example.org/SKILL.md).\n",
+    '`[skill](../SKILL.md)`\n\n> [skill](../SKILL.md)\n\n"[skill](../SKILL.md)"\n',
+    "---\ntitle: '[skill](../SKILL.md)'\n---\n\n```md\n[skill](../SKILL.md)\n```\n",
     "Use [skill](https://example.org/SKILL%2emd).\n",
     "Use [skill](/other/SKILL%2emd).\n",
     "Use [skill](//example.org/SKILL%2emd).\n",
@@ -157,38 +140,8 @@ describe("authored Markdown diagnostics", () => {
     "`[skill](../other/SKILL%2emd)`\n",
     '"[skill](../other/SKILL%2emd)"\n',
     "```md\n[skill](../other/SKILL%2emd)\n```\n"
-  ])("preserves encoded non-target or protected syntax %s", (input) => {
-    expect(violations(noRelativeSkillLinks, input)).toEqual({
-      fixed: input,
-      found: []
-    });
-  });
-
-  test("keeps literal skill detection after a malformed prefix escape", () => {
-    const input = "Use [skill](../%ZZ/SKILL.md).\n";
-    expect(violations(noRelativeSkillLinks, input)).toEqual({
-      fixed: input,
-      found: [{ detail: null, lineNumber: 1, range: [13, 15] }]
-    });
-  });
-
-  test.each([
-    ["Use [skill](../other/SKILL.md).\n", 1],
-    ["See [skill][s].\n\n[s]: ../other/SKILL.md\n", 1],
-    ["Use [guide][g].\n\n[g]: ../guide.md\n", 0],
-    ["Use [skill](https://example.org/SKILL.md).\n", 0],
-    [
-      '`[skill](../SKILL.md)`\n\n> [skill](../SKILL.md)\n\n"[skill](../SKILL.md)"\n',
-      0
-    ],
-    [
-      "---\ntitle: '[skill](../SKILL.md)'\n---\n\n```md\n[skill](../SKILL.md)\n```\n",
-      0
-    ]
-  ] as const)("checks %s with protected syntax", (input, count) => {
-    const result = violations(noRelativeSkillLinks, input);
-    expect(result.found).toHaveLength(count);
-    expect(result.fixed).toBe(input);
+  ])("preserves non-target or protected syntax %s", (input) => {
+    expect(violations(noRelativeSkillLinks, input)).toEqual([]);
   });
 });
 
@@ -212,6 +165,6 @@ test.each([
   ]
 ])("checks skill frontmatter in %s", (file, markdown, count) => {
   const result = violations(skillFrontmatter, markdown, file);
-  expect(result.found).toHaveLength(count);
-  expect(result.fixed).toBe(markdown);
+  expect(result).toHaveLength(count);
+  expect(applyFixes(markdown, result)).toBe(markdown);
 });
