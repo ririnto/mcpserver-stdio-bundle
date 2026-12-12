@@ -28,12 +28,16 @@ release dispatch test, bundle build, and smoke check even for docs-only edits.
 mcp_version=263.8311.190
 ./gradlew --no-daemon clean build -PmcpVersion="$mcp_version"
 test -f "build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
+python3 tests/doctor.py --java "$JAVA_HOME/bin/java" --version "$mcp_version" "build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
 python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
 git diff --check
 ```
 
 PR validation uses Gradle's `ORG_GRADLE_PROJECT_mcpVersion` in place of `MCP_VERSION`.
 PR validation builds and smoke tests both versions with their respective JDKs.
+
+For the 263 doctor test, add `--older-java /path/to/jdk-21/bin/java`
+to verify the unsupported runtime report.
 
 The smoke check runs the built JAR against a loopback SSE fixture.
 It checks MCP initialization, a tool call, and a clean exit after stdin closes.

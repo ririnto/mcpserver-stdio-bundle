@@ -39,6 +39,7 @@ jobs:
         run: pnpm check:release
 
       - name: Set up JDK 21
+        id: java21
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -49,8 +50,10 @@ jobs:
         shell: bash
         run: |-
           ./gradlew --no-daemon clean build -PmcpVersion="$ORG_GRADLE_PROJECT_mcpVersion"
-          test -f "build/libs/mcpserver-stdio-${ORG_GRADLE_PROJECT_mcpVersion}-bundle.jar"
-          python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "build/libs/mcpserver-stdio-${ORG_GRADLE_PROJECT_mcpVersion}-bundle.jar"
+          jar=build/libs/mcpserver-stdio-${ORG_GRADLE_PROJECT_mcpVersion}-bundle.jar
+          test -f "$jar"
+          python3 tests/doctor.py --java "$JAVA_HOME/bin/java" "$jar" --version "$ORG_GRADLE_PROJECT_mcpVersion"
+          python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "$jar"
 
       - name: Set up JDK 25
         uses: actions/setup-java@v5
@@ -64,4 +67,7 @@ jobs:
         shell: bash
         run: |-
           ./gradlew --no-daemon clean shadowJar
-          python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "build/libs/mcpserver-stdio-${ORG_GRADLE_PROJECT_mcpVersion}-bundle.jar"
+          jar=build/libs/mcpserver-stdio-${ORG_GRADLE_PROJECT_mcpVersion}-bundle.jar
+          test -f "$jar"
+          python3 tests/doctor.py --java "$JAVA_HOME/bin/java" "$jar" --version "$ORG_GRADLE_PROJECT_mcpVersion" --older-java "${{ steps.java21.outputs.path }}/bin/java"
+          python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "$jar"

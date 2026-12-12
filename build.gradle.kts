@@ -25,6 +25,13 @@ dependencies {
     }
 }
 
+val compileLauncher by tasks.registering(JavaCompile::class) {
+    source("src/launcher/java")
+    classpath = files()
+    options.release.set(17)
+    destinationDirectory.set(layout.buildDirectory.dir("classes/launcher"))
+}
+
 tasks {
     jar {
         enabled = false
@@ -35,12 +42,10 @@ tasks {
         archiveClassifier.set("bundle")
         archiveVersion.set(mcpVersion)
         mergeServiceFiles()
+        from(compileLauncher)
         manifest {
-            attributes["Main-Class"] = if (useStdioBridge) {
-                "io.github.ririnto.StdioBridge"
-            } else {
-                "com.intellij.mcpserver.stdio.McpStdioRunnerKt"
-            }
+            attributes["Main-Class"] = "io.github.ririnto.Launcher"
+            attributes["Implementation-Version"] = mcpVersion
         }
     }
     test {

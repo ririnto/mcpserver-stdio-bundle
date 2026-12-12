@@ -144,6 +144,47 @@ If your IDE shows a different port, use that value for `IJ_MCP_SERVER_PORT`.
 
 ---
 
+## Check a bundle offline
+
+Use a [source build](#build-from-source) that includes `doctor`.
+Older JARs may ignore the argument and start the bridge.
+Run this command separately from your MCP client with Java 17 or later.
+
+```sh
+jar=build/libs/mcpserver-stdio-263.8311.190-bundle.jar
+IJ_MCP_SERVER_PORT=64342 java -jar "$jar" doctor
+IJ_MCP_SERVER_PORT=64342 java -jar "$jar" doctor --json
+```
+
+The report goes to stdout and the process exits without starting stdio.
+It checks the runner, transport classes, HTTP module and engine registration.
+It never connects to the IDE or tests whether the port is reachable.
+It reports port syntax without printing the value, headers or paths.
+
+```json
+{
+  "status": "ok",
+  "version": "263.8311.190",
+  "runner": "bridge",
+  "java": 25,
+  "requiredJava": 25,
+  "port": "valid",
+  "transport": "stdio-sse"
+}
+```
+
+| Exit | Status | Meaning |
+| --- | --- | --- |
+| 0 | `ok` | The offline checks passed. |
+| 2 | `invalid` | Check the options and set a decimal port from 1 to 65535. |
+| 3 | `unsupported` | Use the required Java version or newer. |
+| 4 | `unavailable` | Check the JAR contents and the Java HTTP module. |
+
+The port field distinguishes `missing`, `invalid` and `valid`.
+The 263 runner is `bridge` and other builds use `jetbrains`.
+If several checks fail, fix invalid input first, then missing components.
+Omit `doctor` for normal MCP startup.
+
 ## Troubleshooting
 
 ### 1) `UnsupportedClassVersionError` / Java version mismatch
