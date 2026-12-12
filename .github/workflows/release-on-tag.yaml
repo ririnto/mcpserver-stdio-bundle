@@ -166,21 +166,22 @@ jobs:
           ref: ${{ steps.release.outputs.tag }}
           fetch-depth: 0
 
-      - name: Set up JDK 21
+      - name: Set up JDK 25
         if: ${{ steps.release.outputs.build_jar == 'true' }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
           cache: gradle
 
-      - name: Build bundle jar (shadowJar only)
+      - name: Build and smoke test the release JAR
         if: ${{ steps.release.outputs.build_jar == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
           ./gradlew --no-daemon clean shadowJar -PmcpVersion='${{ steps.release.outputs.version }}'
           test -f "build/libs/${{ steps.release.outputs.jar }}"
+          python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "build/libs/${{ steps.release.outputs.jar }}"
 
       - name: Upload workflow artifact
         if: ${{ steps.release.outputs.build_jar == 'true' }}
@@ -273,8 +274,8 @@ jobs:
           body: |
             **Bundle (fat JAR)** for IntelliJ MCP stdio runner.
 
-            Run:
-            `java -jar ${{ steps.release.outputs.jar }}`
+            Set the port to match the IDE MCP server.
+            `IJ_MCP_SERVER_PORT=64342 java -jar ${{ steps.release.outputs.jar }}`
 
             **Docker image** (GHCR):
             - `ghcr.io/${{ github.repository }}:${{ steps.release.outputs.version }}`
@@ -284,6 +285,5 @@ jobs:
             - Project: **${{ env.PROJECT_NAME }}**
             - Version: **${{ steps.release.outputs.version }}**
             - Packaging: **bundle / fat JAR (zip64 enabled)**
-            - Main-Class: `com.intellij.mcpserver.stdio.McpStdioRunnerKt`
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -9,7 +9,7 @@ Remove credentials, personal paths, and private logs before publishing.
 
 Start with the local checks for each part of your change.
 
-- Bundle packaging in `build.gradle.kts`: [Build and checks](#build-and-checks)
+- Bundle packaging and the stdio bridge: [Build and checks](#build-and-checks)
 - Markdown files: [Documentation checks](#documentation-checks)
 - GitHub Actions workflows: [Workflow checks](#workflow-checks)
 
@@ -18,14 +18,14 @@ release dispatch test, bundle build, and smoke check even for docs-only edits.
 
 ## Build and checks
 
-1. Install JDK 21.
+1. Install JDK 25 for `263.8311.190` or JDK 21 for `253.28294.334`.
 2. Set `JAVA_HOME` to the JDK installation directory.
 3. Install Python 3.11 or later for the stdio smoke check.
-4. Choose a published dependency version, such as `253.28294.334`.
+4. Choose a published dependency version, such as `263.8311.190`.
 5. Run the checked-in Gradle wrapper and verify the bundle.
 
 ```sh
-mcp_version=253.28294.334
+mcp_version=263.8311.190
 ./gradlew --no-daemon clean build -PmcpVersion="$mcp_version"
 test -f "build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
 python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
@@ -33,10 +33,10 @@ git diff --check
 ```
 
 PR validation uses Gradle's `ORG_GRADLE_PROJECT_mcpVersion` in place of `MCP_VERSION`.
-The explicit `-PmcpVersion` keeps the pinned version at the same priority.
+PR validation builds and smoke tests both versions with their respective JDKs.
 
-The smoke check runs the upstream bundle against a loopback SSE fixture.
-It checks MCP initialization and a clean exit after stdin closes.
+The smoke check runs the built JAR against a loopback SSE fixture.
+It checks MCP initialization, a tool call, and a clean exit after stdin closes.
 See [Build from source](README.md#build-from-source) for JAR and Docker builds.
 
 ## Documentation checks

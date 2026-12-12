@@ -17,6 +17,10 @@ mcpserver-stdio-bundle <-> (SSE/HTTP) <-> JetBrains IDE MCP Server
 The bundle packages `com.jetbrains.intellij.mcpserver:mcpserver-stdio`.
 See the [upstream dependency] for published versions.
 
+For 263 builds, the bundle connects the SDK transports directly.
+When either side closes, the bridge shuts down both transports.
+Other builds use the JetBrains runner.
+
 ---
 
 ## Quick Start (MCP Config)
@@ -29,13 +33,19 @@ For GitHub Copilot, add a stdio configuration in one of these files.
 The default user path is `~/.copilot/mcp-config.json`.
 See the [Copilot MCP configuration reference] for the portable format and paths.
 
+> [!WARNING]
+>
+> The original `v263.8311.190` JAR lacks Ktor HTTP classes.
+> Its Docker image uses Java 21, but the runner requires Java 25.
+> [Build from source](#build-from-source) with JDK 25 to run this version.
+
 ### Local JAR (recommended for direct exec)
 
 Run a prebuilt artifact directly.
 
 * Set `IJ_MCP_SERVER_PORT` to the **JetBrains IDE MCP Server** port.
 * Use an **absolute path** to the JAR.
-* Use JDK 21 or later.
+* Check the [Java requirements](#requirements) for your bundle version.
 * Find `mcpserver-stdio-<version>-bundle.jar` in [GitHub Releases].
 
 ```json
@@ -130,7 +140,7 @@ If your IDE shows a different port, use that value for `IJ_MCP_SERVER_PORT`.
 
 ## Requirements
 
-* **JDK 21+** (required for the Local JAR config)
+* Use JDK 25 for `263.8311.190` and JDK 21 or later for `253.28294.334`.
 
 ---
 
@@ -145,7 +155,8 @@ Symptoms:
 
 Fix:
 
-* Ensure the runtime is **JDK 21+**.
+* Check `java -version` in the environment that starts the client.
+* Use JDK 25 for class file version 69.
 
 ### 2) JAR path not found (Local JAR)
 
@@ -195,14 +206,14 @@ Checklist:
 
 ## Build from source
 
-Install JDK 21 and use the checked-in Gradle wrapper.
-Choose a published `mcpserver-stdio` dependency version, such as `253.28294.334`.
+Install JDK 25 and use the checked-in Gradle wrapper.
+Choose a published `mcpserver-stdio` dependency version, such as `263.8311.190`.
 Gradle requires the `mcpVersion` project property and sets no default.
 PR validation now sets `ORG_GRADLE_PROJECT_mcpVersion`, not `MCP_VERSION`.
 The example below passes the property explicitly with `-PmcpVersion`.
 
 ```sh
-mcp_version=253.28294.334
+mcp_version=263.8311.190
 ./gradlew --no-daemon clean shadowJar -PmcpVersion="$mcp_version"
 test -f "build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
 ```
@@ -219,6 +230,8 @@ docker build \
   -t "mcpserver-stdio-bundle:${mcp_version}" .
 ```
 
+In the [Docker configuration](#docker-ghcr), replace the GHCR image
+with your local image, such as `mcpserver-stdio-bundle:263.8311.190`.
 The Dockerfile's default `JAR_FILE` omits the version.
 The release workflow supplies this build argument.
 A successful build does not verify a live IDE connection.
