@@ -25,7 +25,8 @@ describe("docs/table-separators", () => {
   });
 
   test("reports short, long, and misaligned separator cells", () => {
-    const input = "| A | B | C | D |\n| -- | ----- | :-: | ---: |\n| 1 | 2 | 3 | 4 |\n";
+    const input =
+      "| A | B | C | D |\n| -- | ----- | :-: | ---: |\n| 1 | 2 | 3 | 4 |\n";
     const found = violations(tableSeparators, input);
     expect(found).toMatchObject([
       { lineNumber: 2, errorRange: [3, 2] },
@@ -92,33 +93,27 @@ describe("authored Markdown diagnostics", () => {
     "../other/SKILL%2Emd?%0Aview=1",
     "h%74tps:/other/SKILL.md",
     "h%74tp:target/SKILL.md"
-  ])(
-    "reports skill destination %s at its source range",
-    (target) => {
-      const input = `Use [skill](${target}).\n`;
-      const findings = violations(noRelativeSkillLinks, input);
-      expect(findings).toMatchObject([
-        { errorDetail: null, lineNumber: 1, errorRange: [13, target.length] }
-      ]);
-      expect(applyFixes(input, findings)).toBe(input);
-    }
-  );
+  ])("reports skill destination %s at its source range", (target) => {
+    const input = `Use [skill](${target}).\n`;
+    const findings = violations(noRelativeSkillLinks, input);
+    expect(findings).toMatchObject([
+      { errorDetail: null, lineNumber: 1, errorRange: [13, target.length] }
+    ]);
+    expect(applyFixes(input, findings)).toBe(input);
+  });
 
   test.each([
     "../other/SKILL.md",
     "../other/%53KILL.md",
     "../other/SKILL%2emd?view=%0Afoo"
-  ])(
-    "reports reference destination %s at its source range",
-    (target) => {
-      const input = `Use [skill][s].\n\n[s]: ${target}\n`;
-      const findings = violations(noRelativeSkillLinks, input);
-      expect(findings).toMatchObject([
-        { errorDetail: null, lineNumber: 3, errorRange: [6, target.length] }
-      ]);
-      expect(applyFixes(input, findings)).toBe(input);
-    }
-  );
+  ])("reports reference destination %s at its source range", (target) => {
+    const input = `Use [skill][s].\n\n[s]: ${target}\n`;
+    const findings = violations(noRelativeSkillLinks, input);
+    expect(findings).toMatchObject([
+      { errorDetail: null, lineNumber: 3, errorRange: [6, target.length] }
+    ]);
+    expect(applyFixes(input, findings)).toBe(input);
+  });
 
   test.each([
     "Use [guide][g].\n\n[g]: ../guide.md\n",

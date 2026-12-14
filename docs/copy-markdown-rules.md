@@ -61,6 +61,7 @@ pnpm check:typescript-scripts
 
 The Markdown command reads Markdown paths from the Git index and worktree.
 Pass CLI2 arguments to check specific files or standard input.
+Copy `scripts/check-markdown.ts` with `scripts/markdownlint-cli2.d.ts`.
 Copy `scripts/check-typescript-scripts.ts` and its JSON allowlist together.
 Run the suffix check from the root of a Git checkout.
 It reports `.cjs` and `.mjs` paths in tracked and unignored files.

@@ -2,24 +2,37 @@
   "name": "mcpserver-stdio-bundle",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.29.0",
-  "engines": {
-    "node": "24.x"
-  },
   "scripts": {
+    "check": "run-p check:*",
+    "check:lint": "ultracite check --disable-nested-config",
     "check:markdownlint-cli2": "node scripts/check-markdown.ts",
     "check:typescript-scripts": "node scripts/check-typescript-scripts.ts",
     "check:test:markdownlint-rules": "vitest run rules",
-    "check:test:release-dispatch": "vitest run tests/release-dispatch.test.ts --maxConcurrency=2 --testTimeout=30000"
+    "check:test:release-dispatch": "vitest run tests/release-dispatch.test.ts --maxConcurrency=2 --testTimeout=30000",
+    "check:test": "run-p check:test:*",
+    "check:typecheck": "tsc",
+    "fix": "ultracite fix --disable-nested-config"
   },
   "devDependencies": {
     "@actions/expressions": "catalog:",
+    "@tsconfig/node24": "catalog:",
+    "@types/node": "catalog:",
     "decode-named-character-reference": "catalog:",
     "fastify": "catalog:",
     "markdownlint": "catalog:",
     "markdownlint-cli2": "catalog:",
     "micromark-util-decode-numeric-character-reference": "catalog:",
+    "npm-run-all2": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
+    "typescript": "catalog:",
+    "ultracite": "catalog:",
     "vitest": "catalog:",
     "yaml": "catalog:"
-  }
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "packageManager": "pnpm@12.29.0"
 }
