@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "@actions/expressions": "catalog:",
-    "@tsconfig/node24": "catalog:",
+    "@tsconfig/node-lts": "catalog:",
     "@types/node": "catalog:",
     "decode-named-character-reference": "catalog:",
     "fastify": "catalog:",
