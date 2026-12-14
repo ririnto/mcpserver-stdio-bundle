@@ -15,9 +15,10 @@ _SERVER_NAME: Final = "loopback-fixture"
 
 
 class StdioSmoke(unittest.TestCase):
-    def __init__(self, jar: Path, java: Path):
+    def __init__(self, jar: Path, java: Path, disconnect_sse: bool = False):
         super().__init__()
         self.command = [str(java), "-jar", str(jar)]
+        self.disconnect_sse = disconnect_sse
 
     def runTest(self):
         response = SimpleQueue()
@@ -79,7 +80,6 @@ class StdioSmoke(unittest.TestCase):
         self.addCleanup(thread.join)
         self.addCleanup(server.shutdown)
         self.addCleanup(response.put, None)
-
         port = server.server_port
         stdout_reader = self.enterContext(ThreadPoolExecutor(max_workers=1))
         process = self.enterContext(subprocess.Popen(
@@ -130,14 +130,18 @@ class StdioSmoke(unittest.TestCase):
         self.assertIn("안녕하세요", [
             item.get("text") for item in result.get("content", []) if item.get("type") == "text"
         ])
-        self.assertIsNone(process.poll(), "exited before stdin EOF")
-        process.stdin.close()
+        trigger = "SSE disconnect" if self.disconnect_sse else "stdin EOF"
+        self.assertIsNone(process.poll(), f"exited before {trigger}")
+        if self.disconnect_sse:
+            response.put(None)
+        else:
+            process.stdin.close()
         try:
             code = process.wait(timeout=_TIMEOUT)
         except subprocess.TimeoutExpired:
-            self.fail(f"did not exit after stdin EOF within {_TIMEOUT} seconds")
-        self.assertEqual(code, 0, "exit status after stdin EOF")
-        print(f"PID {process.pid} exited with status 0 after stdin EOF", flush=True)
+            self.fail(f"did not exit after {trigger} within {_TIMEOUT} seconds")
+        self.assertEqual(code, 0, f"exit status after {trigger}")
+        print(f"PID {process.pid} exited with status 0 after {trigger}", flush=True)
 
 
 if __name__ == "__main__":
@@ -146,8 +150,9 @@ if __name__ == "__main__":
     )
     parser.add_argument("jar", type=Path)
     parser.add_argument("--java", type=Path, required=True)
+    parser.add_argument("--disconnect-sse", action="store_true", help="Close the SSE stream while stdin stays open.")
     args = parser.parse_args()
     if not args.jar.is_file():
         parser.error(f"bundle JAR does not exist: {args.jar}")
-    result = unittest.TextTestRunner().run(StdioSmoke(args.jar.resolve(), args.java.resolve()))
+    result = unittest.TextTestRunner().run(StdioSmoke(args.jar.resolve(), args.java.resolve(), args.disconnect_sse))
     raise SystemExit(not result.wasSuccessful())
