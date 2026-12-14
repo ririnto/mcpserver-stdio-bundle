@@ -1,7 +1,8 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempDisposableSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdtempDisposableSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
@@ -10,7 +11,7 @@ import { expect, test as base } from "vitest";
 import { parse } from "yaml";
 
 const exec = promisify(execFile);
-const python = await exec("python3", ["-c", "import sys; print(sys.executable)"]);
+const python = await exec("uv", ["python", "find", "--offline", "--system"]);
 const workflows = new URL("../.github/workflows/", import.meta.url);
 const version = "1.2.3";
 const tag = `v${version}`;
@@ -40,7 +41,8 @@ function workflow(file: string): {
 const auto = workflow("auto-tag-upstream.yaml").jobs["tag-if-new"].steps;
 const release = workflow("release-on-tag.yaml");
 const steps = release.jobs["build-and-release"].steps;
-const [prepare, ...publication] = steps;
+const [checkout, prepare, ...publication] = steps;
+const upstream = auto.find(step => step.id === "upstream");
 const dispatch = auto.find(step => step.run?.includes("/dispatches"));
 const push = publication.find(step => step.with?.push);
 const create = publication.find(step => step.uses?.startsWith("softprops/action-gh-release"));
@@ -144,7 +146,8 @@ const test = base.extend("fixture", async ({}, { onCleanup }) => {
   const bundle = Buffer.from("fixture-bundle");
   mkdirSync(join(root, "build/libs"), { recursive: true });
   writeFileSync(join(root, "build/libs", jar), bundle);
-  writeFileSync(join(root, "docker"), '#!/bin/sh\nprintf "%s\\n" "$*" >> docker.log\n', { mode: 0o700 });
+  cpSync(new URL("../scripts", import.meta.url), join(root, "scripts"), { recursive: true });
+  copyFileSync(new URL("./fixtures/docker", import.meta.url), join(root, "docker"));
   const output = join(root, "output");
   const trace = join(root, "git.jsonl");
   const dockerLog = join(root, "docker.log");
@@ -212,10 +215,38 @@ const test = base.extend("fixture", async ({}, { onCleanup }) => {
   }
 
   return {
+    metadata(xml: string) {
+      const file = join(root, "maven-metadata.xml");
+      writeFileSync(file, xml);
+      return run(upstream, { METADATA_URL: pathToFileURL(file).href });
+    },
     state, git, plan, trace, dispatch: () => run(dispatch, { TAG: tag }),
     output: () => readFileSync(output, "utf8"),
     docker: () => existsSync(dockerLog) ? readFileSync(dockerLog, "utf8").trimEnd().split("\n") : []
   };
+});
+
+base("checks out the workflow revision before reading release state", () => {
+  expect(checkout).toMatchObject({ uses: expect.stringMatching(/^actions\/checkout@/), with: { ref: "${{ github.workflow_sha }}" } });
+});
+
+test.concurrent.for([
+  ["<release>1.2.4</release><latest>1.2.3</latest>", "1.2.4"],
+  ["<latest>1.2.3</latest>", "1.2.3"],
+  ["<versions><version>1</version><version>2</version><version/></versions>", "2"]
+])("reads metadata %s", async ([body, expected], { fixture, expect }) => {
+  const result = await fixture.metadata(`<metadata><versioning>${body}</versioning></metadata>`);
+  expect(result.stdout).toBe(`${expected}\n`);
+  expect(fixture.output()).toBe(`version=${expected}\ntag=v${expected}\n`);
+});
+
+test.concurrent.for([
+  "<metadata>",
+  "<metadata/>",
+  "<metadata><versioning><release>1.2-rc</release><latest>1.2.3</latest></versioning></metadata>"
+])("rejects invalid metadata %s", async (xml, { fixture, expect }) => {
+  await expect(fixture.metadata(xml)).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("ERROR:") });
+  expect(fixture.output()).toBe("");
 });
 
 base("uses .yaml workflow filenames", () => {

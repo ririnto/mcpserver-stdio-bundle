@@ -9,8 +9,8 @@
   "scripts": {
     "check:markdownlint-cli2": "node scripts/check-markdown.ts",
     "check:typescript-scripts": "node scripts/check-typescript-scripts.ts",
-    "check:markdownlint-rules": "vitest run rules",
-    "check:release": "vitest run tests/release-dispatch.test.ts --maxConcurrency=2 --testTimeout=30000"
+    "check:test:markdownlint-rules": "vitest run rules",
+    "check:test:release-dispatch": "vitest run tests/release-dispatch.test.ts --maxConcurrency=2 --testTimeout=30000"
   },
   "devDependencies": {
     "@actions/expressions": "catalog:",

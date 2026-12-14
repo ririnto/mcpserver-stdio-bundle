@@ -29,41 +29,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY' | tee /tmp/upstream_version.txt
-          import os, re, sys, time, urllib.request, xml.etree.ElementTree as ET
-
-          url = os.environ.get("METADATA_URL")
-          if not url:
-            print("ERROR: METADATA_URL is not set", file=sys.stderr)
-            sys.exit(1)
-
-          data = None
-          for attempt in range(1, 4):
-            try:
-              with urllib.request.urlopen(url, timeout=30) as resp:
-                data = resp.read()
-              break
-            except Exception as e:
-              if attempt == 3:
-                print(f"ERROR: failed to download metadata after {attempt} attempts: {e}", file=sys.stderr)
-                sys.exit(1)
-              time.sleep(2 ** (attempt - 1))
-
-          root = ET.fromstring(data)
-          release = root.findtext("./versioning/release") or root.findtext("./versioning/latest")
-          if not release:
-            versions = [v.text for v in root.findall("./versioning/versions/version") if v.text]
-            if versions:
-              release = versions[-1]
-
-          if not release or not re.fullmatch(r"[0-9]+(\.[0-9]+)*", release):
-            print("ERROR: cannot parse a valid upstream version", file=sys.stderr)
-            sys.exit(1)
-
-          print(release)
-          PY
-
-          VERSION="$(cat /tmp/upstream_version.txt)"
+          VERSION="$(python3 scripts/upstream_version.py)"
+          echo "$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
 
@@ -85,55 +52,10 @@ jobs:
           complete=false
           case "$status" in
             200)
-              complete=$(jq -er --arg tag "$TAG" --arg jar "mcpserver-stdio-${TAG#v}-bundle.jar" '
-                if .tag_name != $tag or (.draft | type) != "boolean" or (.assets | type) != "array" then
-                  error("Invalid release response for " + $tag)
-                else
-                  .draft == false and any(.assets[]; .name == $jar and .state == "uploaded" and (.size | type) == "number" and .size > 0)
-                end | tostring' "$response")
+              complete=$(jq -er --arg tag "$TAG" --arg jar "mcpserver-stdio-${TAG#v}-bundle.jar" \
+                -f scripts/release_complete.jq "$response")
               if [ "$complete" = true ]; then
-                aliases_complete=$(python3 - "$TAG" <<'PY'
-          import base64
-          import json
-          import os
-          import re
-          import sys
-          from urllib.error import HTTPError
-          from urllib.parse import urlencode
-          from urllib.request import Request, urlopen
-
-          tag = sys.argv[1]
-          registry = os.environ["REGISTRY_URL"]
-          image = os.environ["GITHUB_REPOSITORY"].lower()
-          query = urlencode({"service": "ghcr.io", "scope": f"repository:{image}:pull"})
-          credentials = base64.b64encode(f"{os.environ['GITHUB_ACTOR']}:{os.environ['GH_TOKEN']}".encode()).decode()
-          with urlopen(Request(f"{registry}/token?{query}", headers={"Authorization": f"Basic {credentials}"}), timeout=30) as response:
-              token = json.load(response)["token"]
-
-          def manifest(ref):
-              try:
-                  with urlopen(Request(f"{registry}/v2/{image}/manifests/{ref}", headers={
-                      "Authorization": f"Bearer {token}",
-                      "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json",
-                  }), timeout=30) as response:
-                      digest = response.headers.get("Docker-Content-Digest", "")
-                      if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-                          sys.exit(f"GHCR returned no valid manifest digest for {image}:{ref}")
-                      return digest
-              except HTTPError as error:
-                  if error.code != 404 or json.load(error)["errors"][0]["code"] not in ("MANIFEST_UNKNOWN", "NAME_UNKNOWN"):
-                      raise
-                  return ""
-
-          version_digest = manifest(tag.removeprefix("v"))
-          tag_digest = manifest(tag)
-          if version_digest and tag_digest and version_digest != tag_digest:
-              sys.exit(f"GHCR versioned tags for {image}:{tag} point to different digests")
-          if not (version_digest or tag_digest):
-              sys.exit(f"GHCR has no versioned image digest for published release {tag}")
-          print("true" if version_digest and tag_digest else "false")
-          PY
-                )
+                aliases_complete=$(python3 scripts/release_state.py --aliases-only "$TAG")
                 if [ "$aliases_complete" = true ]; then
                   echo "Release $TAG already has its bundle and versioned image tags"
                   exit 0
