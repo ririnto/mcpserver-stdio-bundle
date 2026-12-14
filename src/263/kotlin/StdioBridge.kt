@@ -24,7 +24,7 @@ object StdioBridge {
         )
         HttpClient { install(SSE) }.use { client ->
             val sse = SseClientTransport(client, "http://localhost:$port/sse") {
-                System.getenv().forEach { (key, value) ->
+                for ((key, value) in System.getenv()) {
                     if (key.startsWith("IJ_MCP_") && key != "IJ_MCP_DEBUG") {
                         header(key.removePrefix("IJ_MCP_HEADER_"), value)
                     }
