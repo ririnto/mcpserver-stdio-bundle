@@ -77,3 +77,4 @@ jobs:
           test -f "$jar"
           uv run poe check:test:doctor --java "$JAVA_HOME/bin/java" "$jar" --version "$ORG_GRADLE_PROJECT_mcpVersion" --older-java "${{ steps.java21.outputs.path }}/bin/java"
           uv run poe check:test:stdio-smoke --java "$JAVA_HOME/bin/java" "$jar"
+          uv run poe check:test:stdio-smoke --disconnect-sse --java "$JAVA_HOME/bin/java" "$jar"
