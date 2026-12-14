@@ -54,6 +54,20 @@ def find_release(tag, jar):
     return release, bundle, stale_asset
 
 
+def manifest_digest(registry, image, reference, headers):
+    try:
+        with request(f"{registry}/v2/{image}/manifests/{reference}", headers) as response:
+            value = response.headers.get("Docker-Content-Digest", "")
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
+                sys.exit(f"GHCR returned no valid manifest digest for {image}:{reference}")
+            return value
+    except HTTPError as error:
+        with error:
+            if error.code != 404 or json.load(error)["errors"][0]["code"] not in ("MANIFEST_UNKNOWN", "NAME_UNKNOWN"):
+                raise
+        return ""
+
+
 def image_state(tag, complete, new_release):
     version = tag.removeprefix("v")
     registry = os.environ["REGISTRY_URL"]
@@ -61,26 +75,13 @@ def image_state(tag, complete, new_release):
     query = urlencode({"service": "ghcr.io", "scope": f"repository:{image}:pull"})
     credentials = base64.b64encode(f"{os.environ['GITHUB_ACTOR']}:{os.environ['GH_TOKEN']}".encode()).decode()
     with request(f"{registry}/token?{query}", {"Authorization": f"Basic {credentials}"}) as response:
-        registry_token = json.load(response)["token"]
+        headers = {
+            "Authorization": f"Bearer {json.load(response)['token']}",
+            "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json",
+        }
 
-    def manifest(reference):
-        try:
-            with request(f"{registry}/v2/{image}/manifests/{reference}", {
-                "Authorization": f"Bearer {registry_token}",
-                "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json",
-            }) as response:
-                value = response.headers.get("Docker-Content-Digest", "")
-                if not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
-                    sys.exit(f"GHCR returned no valid manifest digest for {image}:{reference}")
-                return value
-        except HTTPError as error:
-            with error:
-                if error.code != 404 or json.load(error)["errors"][0]["code"] not in ("MANIFEST_UNKNOWN", "NAME_UNKNOWN"):
-                    raise
-            return ""
-
-    version_digest = manifest(version)
-    tag_digest = manifest(tag)
+    version_digest = manifest_digest(registry, image, version, headers)
+    tag_digest = manifest_digest(registry, image, tag, headers)
     if version_digest and tag_digest and version_digest != tag_digest:
         sys.exit(f"GHCR tags {image}:{version} and {image}:{tag} point to different digests")
     digest = tag_digest or version_digest
@@ -90,7 +91,7 @@ def image_state(tag, complete, new_release):
     if digest:
         aliases = [ref for ref, value in ((version, version_digest), (tag, tag_digest)) if not value]
         if not complete:
-            latest = manifest("latest")
+            latest = manifest_digest(registry, image, "latest", headers)
             if latest and latest != digest and new_release:
                 sys.exit(f"GHCR {image}:latest points elsewhere; registry state cannot show whether {tag} previously updated it")
             if not latest:

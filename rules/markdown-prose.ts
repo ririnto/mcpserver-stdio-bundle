@@ -33,6 +33,22 @@ interface Segment {
   text: string;
 }
 
+const collectParagraphs = (
+  tokens: readonly MicromarkToken[],
+  blocks: MicromarkToken[]
+): void => {
+  for (const token of tokens) {
+    if (token.type === "paragraph") {
+      blocks.push(token);
+    } else if (
+      !skippedContainerTypes.has(token.type) &&
+      (token.type !== "blockQuote" || alertPattern.test(token.text))
+    ) {
+      collectParagraphs(token.children, blocks);
+    }
+  }
+};
+
 /**
  * Walks token children depth-first and collects prose blocks outside excluded containers.
  */
@@ -40,22 +56,35 @@ export const proseBlocks = (
   tokens: readonly MicromarkToken[]
 ): MicromarkToken[] => {
   const blocks: MicromarkToken[] = [];
-  const visit = (token: MicromarkToken) => {
-    if (token.type === "paragraph") {
-      blocks.push(token);
-    } else if (
-      !skippedContainerTypes.has(token.type) &&
-      (token.type !== "blockQuote" || alertPattern.test(token.text))
-    ) {
-      for (const child of token.children) {
-        visit(child);
+  collectParagraphs(tokens, blocks);
+  return blocks;
+};
+
+const collectSegments = (
+  token: MicromarkToken,
+  byLine: Map<number, Segment[]>
+): void => {
+  const opaque = opaqueInlineTypes.has(token.type);
+  if ((token.type === "data" || opaque) && token.text.trim() !== "") {
+    const prose = opaque
+      ? token.text.replaceAll(/[^\r\n]/gu, (character) =>
+          "_".repeat(character.length)
+        )
+      : token.text;
+    for (const [index, text] of prose.split(/\r\n|\r|\n/u).entries()) {
+      if (text.trim() !== "") {
+        const lineNumber = token.startLine + index;
+        const bucket = byLine.get(lineNumber) ?? [];
+        bucket.push({ startColumn: index === 0 ? token.startColumn : 1, text });
+        byLine.set(lineNumber, bucket);
       }
     }
-  };
-  for (const token of tokens) {
-    visit(token);
   }
-  return blocks;
+  if (!opaque) {
+    for (const child of token.children) {
+      collectSegments(child, byLine);
+    }
+  }
 };
 
 /**
@@ -65,32 +94,7 @@ export const segmentsByLine = (
   paragraph: MicromarkToken
 ): Map<number, Segment[]> => {
   const byLine = new Map<number, Segment[]>();
-  const visit = (token: MicromarkToken) => {
-    const opaque = opaqueInlineTypes.has(token.type);
-    if ((token.type === "data" || opaque) && token.text.trim() !== "") {
-      const prose = opaque
-        ? token.text.replaceAll(/[^\r\n]/gu, (character) =>
-            "_".repeat(character.length)
-          )
-        : token.text;
-      const lines = prose.split(/\r\n|\r|\n/u);
-      for (const [index, text] of lines.entries()) {
-        if (text.trim() !== "") {
-          const lineNumber = token.startLine + index;
-          const startColumn = index === 0 ? token.startColumn : 1;
-          const bucket = byLine.get(lineNumber) ?? [];
-          bucket.push({ startColumn, text });
-          byLine.set(lineNumber, bucket);
-        }
-      }
-    }
-    if (!opaque) {
-      for (const child of token.children) {
-        visit(child);
-      }
-    }
-  };
-  visit(paragraph);
+  collectSegments(paragraph, byLine);
   return byLine;
 };
 

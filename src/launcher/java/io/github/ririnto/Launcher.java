@@ -44,9 +44,10 @@ public final class Launcher {
             doctor(args, version, generation);
             return;
         }
-        Class<?> runner = Class.forName(generation.mainClass, false, Launcher.class.getClassLoader());
-        MethodHandles.publicLookup().findStatic(runner, "main", MethodType.methodType(void.class, String[].class))
-                .invokeExact(args);
+        MethodHandles.publicLookup().findStatic(
+                Class.forName(generation.mainClass, false, Launcher.class.getClassLoader()),
+                "main", MethodType.methodType(void.class, String[].class)
+        ).invokeExact(args);
     }
 
     private static String portStatus(String value) {

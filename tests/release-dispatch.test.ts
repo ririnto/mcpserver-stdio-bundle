@@ -38,10 +38,15 @@ function workflow(file: string): {
   return parse(readFileSync(new URL(file, workflows), "utf8"));
 }
 
+function evaluate(source: string, context: data.Dictionary) {
+  const expression = source.trim().replace(/^\$\{\{|\}\}$/g, "");
+  const parsed = new Parser(new Lexer(expression).lex().tokens, ["steps"], []).parse();
+  return new Evaluator(parsed, context).evaluate().coerceString();
+}
+
 const auto = workflow("auto-tag-upstream.yaml").jobs["tag-if-new"].steps;
 const release = workflow("release-on-tag.yaml");
-const steps = release.jobs["build-and-release"].steps;
-const [checkout, prepare, ...publication] = steps;
+const [checkout, prepare, ...publication] = release.jobs["build-and-release"].steps;
 const upstream = auto.find(step => step.id === "upstream");
 const dispatch = auto.find(step => step.run?.includes("/dispatches"));
 const push = publication.find(step => step.with?.push);
@@ -197,19 +202,14 @@ const test = base.extend("fixture", async ({}, { onCleanup }) => {
       throw new Error("Missing release step ID");
     }
     const context = JSON.parse(JSON.stringify({ steps: { [prepare.id]: { outputs } } }), data.reviver);
-    function evaluate(source: string) {
-      const expression = source.trim().replace(/^\$\{\{|\}\}$/g, "");
-      const parsed = new Parser(new Lexer(expression).lex().tokens, ["steps"], []).parse();
-      return new Evaluator(parsed, context).evaluate();
-    }
-    const selected = publication.filter(step => !step.if || evaluate(step.if).coerceString() === "true");
+    const selected = publication.filter(step => !step.if || evaluate(step.if, context) === "true");
     return {
       selected,
       execute(step: Step | undefined) {
         expect(selected).toContain(step);
         return run(step, Object.fromEntries(Object.entries(step?.env ?? {})
           .filter(([, value]) => value.startsWith("${{ steps."))
-          .map(([key, value]) => [key, evaluate(value).coerceString()])));
+          .map(([key, value]) => [key, evaluate(value, context)])));
       }
     };
   }

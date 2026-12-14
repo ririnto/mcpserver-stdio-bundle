@@ -12,7 +12,7 @@ import {
 /**
  * Report authored prose punctuation without rewriting source or quotations.
  */
-const noEmDash: Rule = {
+export default {
   description: "Avoid em dashes in authored prose",
   function: (params, onError) => {
     if (!protectedDocument(params) && selectedDocument(params)) {
@@ -36,9 +36,4 @@ const noEmDash: Rule = {
   names: ["docs/no-em-dash"],
   parser: "micromark",
   tags: ["docs", "prose"]
-};
-
-/**
- * Provide the no-em-dash Markdownlint rule.
- */
-export default noEmDash;
+} satisfies Rule;

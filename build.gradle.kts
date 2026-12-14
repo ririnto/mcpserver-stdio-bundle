@@ -25,7 +25,7 @@ dependencies {
     }
 }
 
-val compileLauncher by tasks.registering(JavaCompile::class) {
+val compileLauncher = tasks.register<JavaCompile>("compileLauncher") {
     source("src/launcher/java")
     classpath = files()
     options.release.set(17)
