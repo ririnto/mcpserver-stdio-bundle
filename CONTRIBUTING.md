@@ -76,7 +76,8 @@ Review rendered Markdown and cross-file heading fragments.
 
 ## Workflow checks
 
-Parse the YAML and inspect the expressions and release scripts.
+Parse the workflow YAML and inspect its expressions.
+The workflows run `.github/scripts/` helpers from the repository root.
 Install the [Node.js dependencies](#documentation-checks).
 The workflow scripts require uv, Python 3.11 or later, Git, Bash, curl, and jq.
 The fixture reads local Maven metadata and tests release recovery on loopback.
