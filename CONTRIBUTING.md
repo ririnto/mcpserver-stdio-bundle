@@ -56,16 +56,21 @@ See [Build from source](README.md#build-from-source) for JAR and Docker builds.
 
 ## Documentation checks
 
-Use Node.js 24 and install the locked dependencies with pnpm.
+Use Node.js 24.15 or later in the 24.x line for Ultracite and the parallel runner.
+Install the locked dependencies with pnpm.
 Maintain the development dependency versions in the `pnpm-workspace.yaml` catalog.
 Pass file paths to the Markdown command to check only the files you changed.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm check:markdownlint-cli2
-pnpm check:test:markdownlint-rules
-pnpm check:typescript-scripts
+pnpm check
 ```
+
+The full check needs the [workflow prerequisites](#workflow-checks).
+It runs Ultracite, TypeScript, Markdown lint, script discovery and both test groups.
+Use `pnpm check:lint` or `pnpm check:typecheck` to run either check alone.
+Use `pnpm fix` to apply Ultracite fixes, then rerun `pnpm check`.
+For Markdown alone, run `pnpm check:markdownlint-cli2` and `pnpm check:test:markdownlint-rules`.
 
 Review rendered Markdown and cross-file heading fragments.
 

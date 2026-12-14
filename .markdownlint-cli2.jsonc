@@ -7,9 +7,7 @@
     "docs/no-box-drawing": true,
     "docs/no-em-dash": true,
     "docs/no-relative-skill-links": {
-      "paths": [
-        "plugins/harness/"
-      ]
+      "paths": ["plugins/harness/"]
     },
     "docs/prose-format": true,
     "docs/relative-link-targets": true,
@@ -20,16 +18,8 @@
     },
     "no-emphasis-as-heading": true,
     "no-inline-html": {
-      "allowed_elements": [
-        "details",
-        "summary",
-        "kbd",
-        "img",
-        "code"
-      ],
-      "table_allowed_elements": [
-        "br"
-      ]
+      "allowed_elements": ["details", "summary", "kbd", "img", "code"],
+      "table_allowed_elements": ["br"]
     },
     "table-column-style": {
       "style": "compact"

@@ -28,21 +28,15 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Run documentation checks
-        shell: bash
-        run: |-
-          pnpm install --frozen-lockfile
-          pnpm check:markdownlint-cli2
-          pnpm check:test:markdownlint-rules
-          pnpm check:typescript-scripts
-
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
 
-      - name: Check release dispatch behavior
-        run: pnpm check:test:release-dispatch
+      - name: Run TypeScript, documentation and release checks
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
 
       - name: Set up JDK 21
         id: java21
