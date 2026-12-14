@@ -20,18 +20,27 @@ release dispatch test, bundle build, and smoke check even for docs-only edits.
 
 1. Install JDK 25 for `263.8311.190` or JDK 21 for `253.28294.334`.
 2. Set `JAVA_HOME` to the JDK installation directory.
-3. Install Python 3.11 or later for the stdio smoke check.
+3. Install uv and Python 3.11 or later for the bundle checks.
 4. Choose a published dependency version, such as `263.8311.190`.
 5. Run the checked-in Gradle wrapper and verify the bundle.
 
 ```sh
 mcp_version=263.8311.190
 ./gradlew --no-daemon clean build -PmcpVersion="$mcp_version"
-test -f "build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
-python3 tests/doctor.py --java "$JAVA_HOME/bin/java" --version "$mcp_version" "build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
-python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
+jar="build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
+test -f "$jar"
+uv run --locked poe doctor --java "$JAVA_HOME/bin/java" \
+  --version "$mcp_version" "$jar"
+uv run --locked poe stdio-smoke --java "$JAVA_HOME/bin/java" "$jar"
 git diff --check
 ```
+
+The first uv run installs Poe from `uv.lock`.
+After that, add `--offline` before `poe` to run without downloading packages.
+
+Gradle reads the build plugins and bridge dependency from `gradle/libs.versions.toml`.
+The settings plugin loads before the catalog is available.
+Keep the bridge HTTP library aligned with the upstream Ktor modules.
 
 PR validation uses Gradle's `ORG_GRADLE_PROJECT_mcpVersion` in place of `MCP_VERSION`.
 PR validation builds and smoke tests both versions with their respective JDKs.
@@ -46,6 +55,7 @@ See [Build from source](README.md#build-from-source) for JAR and Docker builds.
 ## Documentation checks
 
 Use Node.js 24 and install the locked dependencies with pnpm.
+Maintain the development dependency versions in the `pnpm-workspace.yaml` catalog.
 Pass file paths to the Markdown command to check only the files you changed.
 
 ```sh

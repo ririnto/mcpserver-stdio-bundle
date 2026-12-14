@@ -1,0 +1,11 @@
+[versions]
+kotlin = "2.5.0"
+shadow = "9.6.1"
+ktor = "3.6.0"
+
+[libraries]
+ktor-http = { module = "io.ktor:ktor-http-jvm", version.ref = "ktor" }
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }

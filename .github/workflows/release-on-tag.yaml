@@ -166,6 +166,12 @@ jobs:
           ref: ${{ steps.release.outputs.tag }}
           fetch-depth: 0
 
+      - name: Set up uv
+        if: ${{ steps.release.outputs.build_jar == 'true' }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
       - name: Set up JDK 25
         if: ${{ steps.release.outputs.build_jar == 'true' }}
         uses: actions/setup-java@v4
@@ -180,8 +186,13 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew --no-daemon clean shadowJar -PmcpVersion='${{ steps.release.outputs.version }}'
-          test -f "build/libs/${{ steps.release.outputs.jar }}"
-          python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "build/libs/${{ steps.release.outputs.jar }}"
+          jar="build/libs/${{ steps.release.outputs.jar }}"
+          test -f "$jar"
+          if [[ -f uv.lock ]]; then
+            uv run --locked poe stdio-smoke --java "$JAVA_HOME/bin/java" "$jar"
+          else
+            python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "$jar"
+          fi
 
       - name: Upload workflow artifact
         if: ${{ steps.release.outputs.build_jar == 'true' }}

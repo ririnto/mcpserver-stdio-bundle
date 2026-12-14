@@ -1,6 +1,6 @@
 plugins {
-    kotlin("jvm") version "2.4.21"
-    id("com.gradleup.shadow") version "9.6.1"
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.shadow)
 }
 
 group = "com.jetbrains.intellij.mcpserver"
@@ -19,7 +19,7 @@ val useStdioBridge = mcpVersion.startsWith("263.")
 dependencies {
     implementation("com.jetbrains.intellij.mcpserver:mcpserver-stdio:$mcpVersion")
     if (useStdioBridge) {
-        implementation("io.ktor:ktor-http-jvm:3.6.0") {
+        implementation(libs.ktor.http) {
             isTransitive = false
         }
     }
