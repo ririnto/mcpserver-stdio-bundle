@@ -10,5 +10,5 @@ package = false
 dev = ["poethepoet==0.49.0"]
 
 [tool.poe.tasks]
-doctor = "python tests/doctor.py"
-stdio-smoke = "python tests/stdio_smoke.py"
+"check:test:doctor" = "python tests/doctor.py"
+"check:test:stdio-smoke" = "python tests/stdio_smoke.py"

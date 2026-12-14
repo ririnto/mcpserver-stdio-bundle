@@ -55,7 +55,7 @@ Install the locked dependencies and run the repository checks.
 ```sh
 pnpm install --frozen-lockfile
 pnpm check:markdownlint-cli2
-pnpm check:markdownlint-rules
+pnpm check:test:markdownlint-rules
 pnpm check:typescript-scripts
 ```
 

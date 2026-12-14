@@ -7,6 +7,7 @@ permissions:
   contents: read
 
 env:
+  UV_LOCKED: 'true'
   ORG_GRADLE_PROJECT_mcpVersion: '253.28294.334'
 
 jobs:
@@ -32,16 +33,16 @@ jobs:
         run: |-
           pnpm install --frozen-lockfile
           pnpm check:markdownlint-cli2
-          pnpm check:markdownlint-rules
+          pnpm check:test:markdownlint-rules
           pnpm check:typescript-scripts
-
-      - name: Check release dispatch behavior
-        run: pnpm check:release
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
+
+      - name: Check release dispatch behavior
+        run: pnpm check:test:release-dispatch
 
       - name: Set up JDK 21
         id: java21
@@ -57,8 +58,8 @@ jobs:
           ./gradlew --no-daemon clean build -PmcpVersion="$ORG_GRADLE_PROJECT_mcpVersion"
           jar=build/libs/mcpserver-stdio-${ORG_GRADLE_PROJECT_mcpVersion}-bundle.jar
           test -f "$jar"
-          uv run --locked poe doctor --java "$JAVA_HOME/bin/java" "$jar" --version "$ORG_GRADLE_PROJECT_mcpVersion"
-          uv run --locked poe stdio-smoke --java "$JAVA_HOME/bin/java" "$jar"
+          uv run poe check:test:doctor --java "$JAVA_HOME/bin/java" "$jar" --version "$ORG_GRADLE_PROJECT_mcpVersion"
+          uv run poe check:test:stdio-smoke --java "$JAVA_HOME/bin/java" "$jar"
 
       - name: Set up JDK 25
         uses: actions/setup-java@v5
@@ -74,5 +75,5 @@ jobs:
           ./gradlew --no-daemon clean shadowJar
           jar=build/libs/mcpserver-stdio-${ORG_GRADLE_PROJECT_mcpVersion}-bundle.jar
           test -f "$jar"
-          uv run --locked poe doctor --java "$JAVA_HOME/bin/java" "$jar" --version "$ORG_GRADLE_PROJECT_mcpVersion" --older-java "${{ steps.java21.outputs.path }}/bin/java"
-          uv run --locked poe stdio-smoke --java "$JAVA_HOME/bin/java" "$jar"
+          uv run poe check:test:doctor --java "$JAVA_HOME/bin/java" "$jar" --version "$ORG_GRADLE_PROJECT_mcpVersion" --older-java "${{ steps.java21.outputs.path }}/bin/java"
+          uv run poe check:test:stdio-smoke --java "$JAVA_HOME/bin/java" "$jar"

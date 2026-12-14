@@ -29,12 +29,14 @@ mcp_version=263.8311.190
 ./gradlew --no-daemon clean build -PmcpVersion="$mcp_version"
 jar="build/libs/mcpserver-stdio-${mcp_version}-bundle.jar"
 test -f "$jar"
-uv run --locked poe doctor --java "$JAVA_HOME/bin/java" \
+export UV_LOCKED=true
+uv run poe check:test:doctor --java "$JAVA_HOME/bin/java" \
   --version "$mcp_version" "$jar"
-uv run --locked poe stdio-smoke --java "$JAVA_HOME/bin/java" "$jar"
+uv run poe check:test:stdio-smoke --java "$JAVA_HOME/bin/java" "$jar"
 git diff --check
 ```
 
+`UV_LOCKED=true` prevents uv from updating the lockfile.
 The first uv run installs Poe from `uv.lock`.
 After that, add `--offline` before `poe` to run without downloading packages.
 
@@ -61,7 +63,7 @@ Pass file paths to the Markdown command to check only the files you changed.
 ```sh
 pnpm install --frozen-lockfile
 pnpm check:markdownlint-cli2
-pnpm check:markdownlint-rules
+pnpm check:test:markdownlint-rules
 pnpm check:typescript-scripts
 ```
 
@@ -69,13 +71,14 @@ Review rendered Markdown and cross-file heading fragments.
 
 ## Workflow checks
 
-Parse the YAML and inspect the expressions and embedded scripts.
+Parse the YAML and inspect the expressions and release scripts.
 Install the [Node.js dependencies](#documentation-checks).
-The workflow scripts require Python 3.11 or later, Git, Bash, curl, and jq.
-The loopback fixture tests dispatch and recovery after partial publication.
+The workflow scripts require uv, Python 3.11 or later, Git, Bash, curl, and jq.
+The fixture reads local Maven metadata and tests release recovery on loopback.
+Run only the metadata cases with `pnpm check:test:release-dispatch -t metadata`.
 
 ```sh
-pnpm check:release
+pnpm check:test:release-dispatch
 ```
 
 > [!CAUTION]
