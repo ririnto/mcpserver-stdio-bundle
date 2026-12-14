@@ -249,9 +249,11 @@ const test = base.extend("fixture", async ({ task }, { onCleanup }) => {
   const bundle = Buffer.from("fixture-bundle");
   mkdirSync(path.join(root, "build/libs"), { recursive: true });
   writeFileSync(path.join(root, "build/libs", jar), bundle);
-  cpSync(new URL("../scripts", import.meta.url), path.join(root, "scripts"), {
-    recursive: true
-  });
+  cpSync(
+    new URL("../.github/scripts", import.meta.url),
+    path.join(root, ".github/scripts"),
+    { recursive: true }
+  );
   copyFileSync(
     new URL("fixtures/docker", import.meta.url),
     path.join(root, "docker")

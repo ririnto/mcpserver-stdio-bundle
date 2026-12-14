@@ -56,7 +56,7 @@ jobs:
             echo "ERROR: invalid tag '$TAG' (expected: v<digits(.digits)*>)" >&2
             exit 1
           fi
-          python3 scripts/release_state.py "$TAG"
+          python3 .github/scripts/release_state.py "$TAG"
 
       - name: Checkout tag
         if: ${{ steps.release.outputs.build_jar == 'true' }}

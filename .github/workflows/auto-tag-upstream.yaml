@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="$(python3 scripts/upstream_version.py)"
+          VERSION="$(python3 .github/scripts/upstream_version.py)"
           echo "$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
@@ -53,9 +53,9 @@ jobs:
           case "$status" in
             200)
               complete=$(jq -er --arg tag "$TAG" --arg jar "mcpserver-stdio-${TAG#v}-bundle.jar" \
-                -f scripts/release_complete.jq "$response")
+                -f .github/scripts/release_complete.jq "$response")
               if [ "$complete" = true ]; then
-                aliases_complete=$(python3 scripts/release_state.py --aliases-only "$TAG")
+                aliases_complete=$(python3 .github/scripts/release_state.py --aliases-only "$TAG")
                 if [ "$aliases_complete" = true ]; then
                   echo "Release $TAG already has its bundle and versioned image tags"
                   exit 0
