@@ -14,22 +14,9 @@ Use Node.js 24 and the Markdownlint versions in the package manifest.
 | `docs/no-em-dash` | `no-em-dash.ts`, `markdown-prose.ts`, |
 | | `no-em-dash.test.ts`, and `no-em-dash.LICENSE` |
 
-Merge these entries into your `.markdownlint-cli2.jsonc`.
-
-```json
-{
-  "config": {
-    "docs/no-box-drawing": true,
-    "docs/no-em-dash": true,
-    "docs/prose-format": true
-  },
-  "customRules": [
-    "rules/no-box-drawing.ts",
-    "rules/no-em-dash.ts",
-    "rules/prose-format.ts"
-  ]
-}
-```
+Enable the three copied rules in your `.markdownlint-cli2.jsonc`.
+Register their paths as custom rules.
+See the [configuration](../.markdownlint-cli2.jsonc) for these entries.
 
 If you used search-replace for box drawing, remove the duplicate box entry.
 Remove its plugin registration and dependency if no other entry uses them.
