@@ -25,14 +25,14 @@
     "npm-run-all2": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
-    "oxlint-tsgolint": "catalog:",
+    "tsrs": "catalog:",
     "typescript": "catalog:",
     "ultracite": "catalog:",
     "vitest": "catalog:",
     "yaml": "catalog:"
   },
   "engines": {
-    "node": "24.x"
+    "node": "^24.24.0"
   },
-  "packageManager": "pnpm@12.29.0"
+  "packageManager": "pnpm@12.30.1"
 }
