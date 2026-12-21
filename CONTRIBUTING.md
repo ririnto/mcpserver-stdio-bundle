@@ -56,7 +56,7 @@ See [Build from source](README.md#build-from-source) for JAR and Docker builds.
 
 ## Documentation checks
 
-Use Node.js 24.15 or later in the 24.x line for Ultracite and the parallel runner.
+Use Node.js 24.24 or later in the 24.x line and the pnpm version declared in `package.json`.
 Install the locked dependencies with pnpm.
 Maintain the development dependency versions in the `pnpm-workspace.yaml` catalog.
 Pass file paths to the Markdown command to check only the files you changed.

@@ -26,7 +26,7 @@ jobs:
       - name: Set up Node.js 24
         uses: actions/setup-node@v5
         with:
-          node-version: '24'
+          node-version-file: package.json
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.4.2
