@@ -15,14 +15,17 @@ _SERVER_NAME: Final = "loopback-fixture"
 
 
 class StdioSmoke(unittest.TestCase):
-    def __init__(self, jar: Path, java: Path, disconnect_sse: bool = False):
+    def __init__(self, jar: Path, java: Path, disconnect_sse: bool = False, close_stdin_while_connecting: bool = False):
         super().__init__()
         self.command = [str(java), "-jar", str(jar)]
         self.disconnect_sse = disconnect_sse
+        self.close_stdin_while_connecting = close_stdin_while_connecting
 
     def runTest(self):
         response = SimpleQueue()
         initialized = Event()
+        sse_open = Event()
+        hold_endpoint = self.close_stdin_while_connecting
 
         class Handler(BaseHTTPRequestHandler):
             def setup(self):
@@ -36,9 +39,13 @@ class StdioSmoke(unittest.TestCase):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
-                self.wfile.write(b"event: endpoint\ndata: /message\n\n")
+                if hold_endpoint:
+                    self.wfile.write(b": connecting\n\n")
+                else:
+                    self.wfile.write(b"event: endpoint\ndata: /message\n\n")
+                sse_open.set()
                 try:
-                    while (message := response.get(timeout=_TIMEOUT)) is not None:
+                    while (message := response.get(timeout=None if hold_endpoint else _TIMEOUT)) is not None:
                         self.wfile.write(f"event: message\ndata: {json.dumps(message)}\n\n".encode())
                 except Empty:
                     return
@@ -93,11 +100,14 @@ class StdioSmoke(unittest.TestCase):
         self.addCleanup(process.kill)
         print(f"Running {self.command!r} (PID {process.pid}, fixture 127.0.0.1:{port})", flush=True)
 
-        def request(request_id, method, params):
+        def send(request_id, method, params):
             process.stdin.write(json.dumps({
                 "jsonrpc": "2.0", "id": request_id, "method": method, "params": params,
             }) + "\n")
             process.stdin.flush()
+
+        def request(request_id, method, params):
+            send(request_id, method, params)
             try:
                 line = stdout_reader.submit(process.stdout.readline).result(timeout=_TIMEOUT)
             except TimeoutError:
@@ -114,11 +124,20 @@ class StdioSmoke(unittest.TestCase):
             self.assertIsInstance(reply.get("result"), dict)
             return reply["result"]
 
-        result = request(1, "initialize", {
+        initialize = {
             "protocolVersion": _PROTOCOL_VERSION,
             "capabilities": {},
             "clientInfo": {"name": "stdio-smoke", "version": "1"},
-        })
+        }
+        if hold_endpoint:
+            self.assertTrue(sse_open.wait(_TIMEOUT), "fixture SSE stream did not open")
+            send(1, "initialize", initialize)
+            process.stdin.close()
+            self.assert_exits_cleanly(process, "stdin EOF before the SSE endpoint")
+            self.assertEqual(process.stdout.read(), "")
+            return
+
+        result = request(1, "initialize", initialize)
         self.assertEqual(result.get("protocolVersion"), _PROTOCOL_VERSION)
         self.assertEqual(result.get("serverInfo", {}).get("name"), _SERVER_NAME)
         print(f"Received initialize result: {result}", flush=True)
@@ -136,6 +155,9 @@ class StdioSmoke(unittest.TestCase):
             response.put(None)
         else:
             process.stdin.close()
+        self.assert_exits_cleanly(process, trigger)
+
+    def assert_exits_cleanly(self, process, trigger):
         try:
             code = process.wait(timeout=_TIMEOUT)
         except subprocess.TimeoutExpired:
@@ -150,9 +172,13 @@ if __name__ == "__main__":
     )
     parser.add_argument("jar", type=Path)
     parser.add_argument("--java", type=Path, required=True)
-    parser.add_argument("--disconnect-sse", action="store_true", help="Close the SSE stream while stdin stays open.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--disconnect-sse", action="store_true", help="Close the SSE stream while stdin stays open.")
+    mode.add_argument("--close-stdin-while-connecting", action="store_true", help="Close stdin before the server advertises the SSE endpoint.")
     args = parser.parse_args()
     if not args.jar.is_file():
         parser.error(f"bundle JAR does not exist: {args.jar}")
-    result = unittest.TextTestRunner().run(StdioSmoke(args.jar.resolve(), args.java.resolve(), args.disconnect_sse))
+    result = unittest.TextTestRunner().run(StdioSmoke(
+        args.jar.resolve(), args.java.resolve(), args.disconnect_sse, args.close_stdin_while_connecting,
+    ))
     raise SystemExit(not result.wasSuccessful())
