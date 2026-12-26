@@ -15,17 +15,20 @@ _SERVER_NAME: Final = "loopback-fixture"
 
 
 class StdioSmoke(unittest.TestCase):
-    def __init__(self, jar: Path, java: Path, disconnect_sse: bool = False, close_stdin_while_connecting: bool = False):
+    def __init__(self, jar: Path, java: Path, disconnect_sse: bool = False, close_stdin_while_connecting: bool = False,
+                 reject_post: bool = False):
         super().__init__()
         self.command = [str(java), "-jar", str(jar)]
         self.disconnect_sse = disconnect_sse
         self.close_stdin_while_connecting = close_stdin_while_connecting
+        self.reject_post = reject_post
 
     def runTest(self):
         response = SimpleQueue()
         initialized = Event()
         sse_open = Event()
         hold_endpoint = self.close_stdin_while_connecting
+        reject_post = self.reject_post
 
         class Handler(BaseHTTPRequestHandler):
             def setup(self):
@@ -45,7 +48,7 @@ class StdioSmoke(unittest.TestCase):
                     self.wfile.write(b"event: endpoint\ndata: /message\n\n")
                 sse_open.set()
                 try:
-                    while (message := response.get(timeout=None if hold_endpoint else _TIMEOUT)) is not None:
+                    while (message := response.get(timeout=None if hold_endpoint or reject_post else _TIMEOUT)) is not None:
                         self.wfile.write(f"event: message\ndata: {json.dumps(message)}\n\n".encode())
                 except Empty:
                     return
@@ -56,6 +59,12 @@ class StdioSmoke(unittest.TestCase):
                     return
                 request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 method = request.get("method")
+                if reject_post and (
+                    method == "notifications/cancelled" or
+                    (method == "tools/call" and request["params"]["name"] == "reject")
+                ):
+                    self.send_error(500, "fixture private body")
+                    return
                 if method not in ("initialize", "notifications/initialized", "tools/call"):
                     self.send_error(400)
                     return
@@ -106,7 +115,7 @@ class StdioSmoke(unittest.TestCase):
             }) + "\n")
             process.stdin.flush()
 
-        def request(request_id, method, params):
+        def reply_to(request_id, method, params):
             send(request_id, method, params)
             try:
                 line = stdout_reader.submit(process.stdout.readline).result(timeout=_TIMEOUT)
@@ -120,6 +129,10 @@ class StdioSmoke(unittest.TestCase):
             self.assertIsInstance(reply, dict)
             self.assertEqual(reply.get("jsonrpc"), "2.0")
             self.assertEqual(reply.get("id"), request_id)
+            return reply
+
+        def request(request_id, method, params):
+            reply = reply_to(request_id, method, params)
             self.assertNotIn("error", reply)
             self.assertIsInstance(reply.get("result"), dict)
             return reply["result"]
@@ -149,6 +162,18 @@ class StdioSmoke(unittest.TestCase):
         self.assertIn("안녕하세요", [
             item.get("text") for item in result.get("content", []) if item.get("type") == "text"
         ])
+        if reject_post:
+            for request_id in (3, "3"):
+                reply = reply_to(request_id, "tools/call", {"name": "reject"})
+                self.assertNotIn("result", reply)
+                self.assertEqual(reply.get("error", {}).get("code"), -32603)
+                self.assertIn("HTTP 500", reply["error"]["message"])
+                self.assertNotIn("fixture private body", json.dumps(reply))
+            process.stdin.write('{"jsonrpc":"2.0","method":"notifications/cancelled",'
+                                '"params":{"requestId":"unused"}}\n')
+            process.stdin.flush()
+            result = request(4, "tools/call", {"name": "echo", "arguments": {"text": "after rejection"}})
+            self.assertEqual(result.get("content"), [{"type": "text", "text": "after rejection"}])
         trigger = "SSE disconnect" if self.disconnect_sse else "stdin EOF"
         self.assertIsNone(process.poll(), f"exited before {trigger}")
         if self.disconnect_sse:
@@ -175,10 +200,12 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--disconnect-sse", action="store_true", help="Close the SSE stream while stdin stays open.")
     mode.add_argument("--close-stdin-while-connecting", action="store_true", help="Close stdin before the server advertises the SSE endpoint.")
+    mode.add_argument("--reject-post", action="store_true", help="Reject tool and notification POSTs with HTTP 500.")
     args = parser.parse_args()
     if not args.jar.is_file():
         parser.error(f"bundle JAR does not exist: {args.jar}")
     result = unittest.TextTestRunner().run(StdioSmoke(
         args.jar.resolve(), args.java.resolve(), args.disconnect_sse, args.close_stdin_while_connecting,
+        args.reject_post,
     ))
     raise SystemExit(not result.wasSuccessful())
