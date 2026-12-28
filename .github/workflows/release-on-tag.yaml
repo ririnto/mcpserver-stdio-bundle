@@ -95,7 +95,7 @@ jobs:
 
       - name: Upload workflow artifact
         if: ${{ steps.release.outputs.build_jar == 'true' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.release.outputs.jar }}
           path: build/libs/${{ steps.release.outputs.jar }}
