@@ -44,7 +44,7 @@ jobs:
 
       - name: Set up JDK 21
         id: java21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -60,7 +60,7 @@ jobs:
           uv run poe check:test:stdio-smoke --java "$JAVA_HOME/bin/java" "$jar"
 
       - name: Set up JDK 25
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '25'
