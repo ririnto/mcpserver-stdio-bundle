@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out release scripts
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
@@ -60,7 +60,7 @@ jobs:
 
       - name: Checkout tag
         if: ${{ steps.release.outputs.build_jar == 'true' }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.release.outputs.tag }}
           fetch-depth: 0
@@ -73,7 +73,7 @@ jobs:
 
       - name: Set up JDK 25
         if: ${{ steps.release.outputs.build_jar == 'true' }}
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
@@ -95,7 +95,7 @@ jobs:
 
       - name: Upload workflow artifact
         if: ${{ steps.release.outputs.build_jar == 'true' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.release.outputs.jar }}
           path: build/libs/${{ steps.release.outputs.jar }}
@@ -103,7 +103,7 @@ jobs:
 
       - name: Log in to GitHub Container Registry
         if: ${{ steps.release.outputs.aliases != '' || (steps.release.outputs.complete == 'false' && steps.release.outputs.image_digest == '') }}
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -111,11 +111,11 @@ jobs:
 
       - name: Set up Docker Buildx
         if: ${{ steps.release.outputs.aliases != '' || (steps.release.outputs.complete == 'false' && steps.release.outputs.image_digest == '') }}
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build and push Docker image
         if: ${{ steps.release.outputs.complete == 'false' && steps.release.outputs.image_digest == '' }}
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
@@ -175,7 +175,7 @@ jobs:
 
       - name: Create GitHub Release (bundle + docker)
         if: ${{ steps.release.outputs.complete == 'false' && steps.release.outputs.release_id == '' }}
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release.outputs.tag }}
           name: ${{ env.PROJECT_NAME }} ${{ steps.release.outputs.tag }}
