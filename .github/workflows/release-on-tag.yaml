@@ -12,11 +12,12 @@ on:
         type: string
 
 permissions:
-  contents: write
-  packages: write
-  id-token: write
+  contents: read
 
-concurrency: release-${{ inputs.tag || github.ref_name }}
+concurrency:
+  group: release
+  cancel-in-progress: false
+  queue: max
 
 env:
   PROJECT_NAME: mcpserver-stdio-bundle
@@ -25,10 +26,24 @@ env:
   REGISTRY_URL: https://ghcr.io
 
 jobs:
-  build-and-release:
+  plan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+      jar: ${{ steps.release.outputs.jar }}
+      commit: ${{ steps.release.outputs.commit }}
+      complete: ${{ steps.release.outputs.complete }}
+      image_digest: ${{ steps.release.outputs.image_digest }}
+      aliases: ${{ steps.release.outputs.aliases }}
+      build_jar: ${{ steps.release.outputs.build_jar }}
+      bundle_digest: ${{ steps.release.outputs.bundle_digest }}
     steps:
-      - name: Check out release scripts
+      - &checkout-workflow
+        name: Check out release scripts
         uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
@@ -39,6 +54,7 @@ jobs:
         shell: bash
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          EXPECTED_COMMIT: ${{ github.event_name == 'push' && github.sha || '' }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -48,31 +64,31 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
           fi
 
-          if [[ -z "$TAG" ]]; then
-            echo "ERROR: tag is empty" >&2
-            exit 1
-          fi
-          if [[ ! "$TAG" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
-            echo "ERROR: invalid tag '$TAG' (expected: v<digits(.digits)*>)" >&2
-            exit 1
-          fi
-          python3 .github/scripts/release_state.py "$TAG"
+          python3 .github/scripts/release_state.py --resolve-tag --expected-commit "$EXPECTED_COMMIT" "$TAG"
 
+  build:
+    needs: plan
+    if: needs.plan.outputs.build_jar == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.artifact.outputs.artifact-id }}
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
       - name: Checkout tag
-        if: ${{ steps.release.outputs.build_jar == 'true' }}
         uses: actions/checkout@v7
         with:
-          ref: ${{ steps.release.outputs.tag }}
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Set up uv
-        if: ${{ steps.release.outputs.build_jar == 'true' }}
         uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: false
 
       - name: Set up JDK 25
-        if: ${{ steps.release.outputs.build_jar == 'true' }}
         uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -80,12 +96,11 @@ jobs:
           cache: gradle
 
       - name: Build and smoke test the release JAR
-        if: ${{ steps.release.outputs.build_jar == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon clean shadowJar -PmcpVersion='${{ steps.release.outputs.version }}'
-          jar="build/libs/${{ steps.release.outputs.jar }}"
+          ./gradlew --no-daemon clean shadowJar -PmcpVersion='${{ needs.plan.outputs.version }}'
+          jar="build/libs/${{ needs.plan.outputs.jar }}"
           test -f "$jar"
           if [[ -f uv.lock ]]; then
             uv run --locked poe check:test:stdio-smoke --java "$JAVA_HOME/bin/java" "$jar"
@@ -93,13 +108,71 @@ jobs:
             python3 tests/stdio_smoke.py --java "$JAVA_HOME/bin/java" "$jar"
           fi
 
+      - name: Record the exact JAR digest
+        id: digest
+        shell: bash
+        env:
+          JAR: ${{ needs.plan.outputs.jar }}
+        run: |
+          digest=$(sha256sum < "build/libs/$JAR")
+          echo "sha256=sha256:${digest%% *}" >> "$GITHUB_OUTPUT"
+
       - name: Upload workflow artifact
-        if: ${{ steps.release.outputs.build_jar == 'true' }}
+        id: artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.release.outputs.jar }}
-          path: build/libs/${{ steps.release.outputs.jar }}
+          name: ${{ needs.plan.outputs.jar }}
+          path: build/libs/${{ needs.plan.outputs.jar }}
           if-no-files-found: error
+
+  publish-image:
+    needs: [plan, build]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.plan.outputs.build_jar == 'false')) && (needs.plan.outputs.image_digest == '' || needs.plan.outputs.aliases != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest || steps.release.outputs.image_digest }}
+    steps:
+      - *checkout-workflow
+      - &read-current
+        name: Recheck the exact release tag and registry state
+        id: release
+        shell: bash
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          EXPECTED_COMMIT: ${{ needs.plan.outputs.commit }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/release_state.py --expected-commit "$EXPECTED_COMMIT" "$TAG"
+
+      - name: Check out the exact source for the image
+        if: steps.release.outputs.image_digest == ''
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+
+      - &download-jar
+        name: Download the checked JAR artifact
+        if: needs.build.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: build/libs
+
+      - &check-jar
+        name: Check the original JAR digest
+        if: needs.build.result == 'success'
+        shell: bash
+        env:
+          JAR: ${{ needs.plan.outputs.jar }}
+          EXPECTED_DIGEST: ${{ needs.build.outputs.sha256 }}
+        run: |
+          digest=$(sha256sum < "build/libs/$JAR")
+          test "sha256:${digest%% *}" = "$EXPECTED_DIGEST"
 
       - name: Log in to GitHub Container Registry
         if: ${{ steps.release.outputs.aliases != '' || (steps.release.outputs.complete == 'false' && steps.release.outputs.image_digest == '') }}
@@ -114,6 +187,7 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Build and push Docker image
+        id: push
         if: ${{ steps.release.outputs.complete == 'false' && steps.release.outputs.image_digest == '' }}
         uses: docker/build-push-action@v7
         with:
@@ -130,7 +204,6 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository }}:${{ steps.release.outputs.version }}
             ghcr.io/${{ github.repository }}:${{ steps.release.outputs.tag }}
-            ghcr.io/${{ github.repository }}:latest
 
       - name: Restore missing image tags
         if: ${{ steps.release.outputs.aliases != '' }}
@@ -146,6 +219,64 @@ jobs:
             docker buildx imagetools create --tag "$image:$alias" "$image@$IMAGE_DIGEST"
           done
 
+  check-image:
+    needs: [plan, publish-image]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && (needs.publish-image.result == 'success' || (needs.publish-image.result == 'skipped' && needs.plan.outputs.image_digest != '' && needs.plan.outputs.aliases == ''))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      digest: ${{ steps.check.outputs.digest }}
+    steps:
+      - *checkout-workflow
+      - name: Check both versioned image tags against the expected digest
+        id: check
+        shell: bash
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          EXPECTED_COMMIT: ${{ needs.plan.outputs.commit }}
+          IMAGE_DIGEST: ${{ needs.publish-image.outputs.digest || needs.plan.outputs.image_digest }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test -n "$IMAGE_DIGEST"
+          python3 .github/scripts/release_state.py --expected-commit "$EXPECTED_COMMIT" --check-image "$IMAGE_DIGEST" "$TAG"
+          echo "digest=$IMAGE_DIGEST" >> "$GITHUB_OUTPUT"
+
+  publish-release:
+    needs: [plan, build, check-image]
+    if: >-
+      !cancelled() && needs.check-image.result == 'success' && needs.plan.outputs.complete == 'false' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.plan.outputs.build_jar == 'false'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - *checkout-workflow
+      - *read-current
+      - name: Recheck the image gate before publishing the bundle
+        shell: bash
+        env:
+          CURRENT_DIGEST: ${{ steps.release.outputs.image_digest }}
+          EXPECTED_DIGEST: ${{ needs.check-image.outputs.digest }}
+          ALIASES: ${{ steps.release.outputs.aliases }}
+        run: |
+          test -n "$EXPECTED_DIGEST"
+          test "$CURRENT_DIGEST" = "$EXPECTED_DIGEST"
+          test -z "$ALIASES"
+      - *download-jar
+      - *check-jar
+      - name: Refuse conflicting existing bundle bytes
+        if: steps.release.outputs.complete == 'false' && steps.release.outputs.bundle_present == 'true'
+        shell: bash
+        env:
+          EXISTING_DIGEST: ${{ steps.release.outputs.bundle_digest }}
+          EXPECTED_DIGEST: ${{ needs.build.outputs.sha256 || needs.plan.outputs.bundle_digest }}
+        run: |
+          test -n "$EXPECTED_DIGEST"
+          test "$EXISTING_DIGEST" = "$EXPECTED_DIGEST"
+
       - name: Repair existing GitHub Release
         if: ${{ steps.release.outputs.complete == 'false' && steps.release.outputs.release_id != '' }}
         shell: bash
@@ -156,6 +287,7 @@ jobs:
           UPLOAD_URL: ${{ steps.release.outputs.upload_url }}
           STALE_ASSET: ${{ steps.release.outputs.stale_asset }}
           JAR: ${{ steps.release.outputs.jar }}
+          EXPECTED_DIGEST: ${{ needs.build.outputs.sha256 }}
         run: |
           set -euo pipefail
           api_url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases"
@@ -166,7 +298,7 @@ jobs:
             fi
             curl --fail-with-body -sS --max-time 300 "${headers[@]}" -H 'Content-Type: application/java-archive' \
               --data-binary "@build/libs/$JAR" "$UPLOAD_URL?name=$JAR" |
-              jq -e --arg jar "$JAR" '.name == $jar and .state == "uploaded" and .size > 0'
+              jq -e --arg jar "$JAR" --arg digest "$EXPECTED_DIGEST" '.name == $jar and .state == "uploaded" and .size > 0 and .digest == $digest'
           fi
           if [ "$DRAFT" = true ]; then
             curl --fail-with-body -sS --max-time 30 "${headers[@]}" -X PATCH -H 'Content-Type: application/json' \
@@ -175,25 +307,114 @@ jobs:
 
       - name: Create GitHub Release (bundle + docker)
         if: ${{ steps.release.outputs.complete == 'false' && steps.release.outputs.release_id == '' }}
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.release.outputs.tag }}
-          name: ${{ env.PROJECT_NAME }} ${{ steps.release.outputs.tag }}
-          generate_release_notes: false
-          files: build/libs/${{ steps.release.outputs.jar }}
-          body: |
-            **Bundle (fat JAR)** for IntelliJ MCP stdio runner.
-
-            Set the port to match the IDE MCP server.
-            `IJ_MCP_SERVER_PORT=64342 java -jar ${{ steps.release.outputs.jar }}`
-
-            **Docker image** (GHCR):
-            - `ghcr.io/${{ github.repository }}:${{ steps.release.outputs.version }}`
-            - `ghcr.io/${{ github.repository }}:${{ steps.release.outputs.tag }}`
-            - `ghcr.io/${{ github.repository }}:latest`
-
-            - Project: **${{ env.PROJECT_NAME }}**
-            - Version: **${{ steps.release.outputs.version }}**
-            - Packaging: **bundle / fat JAR (zip64 enabled)**
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          JAR: ${{ steps.release.outputs.jar }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --verify-tag --target "$COMMIT" \
+            --title "$PROJECT_NAME $TAG" --notes-file - "build/libs/$JAR" <<EOF
+          **Bundle (fat JAR)** for IntelliJ MCP stdio runner.
+
+          Set the port to match the IDE MCP server.
+          \`IJ_MCP_SERVER_PORT=64342 java -jar $JAR\`
+
+          **Docker image** (GHCR):
+          - \`ghcr.io/$GITHUB_REPOSITORY:$VERSION\`
+          - \`ghcr.io/$GITHUB_REPOSITORY:$TAG\`
+          - \`ghcr.io/$GITHUB_REPOSITORY:latest\`
+
+          - Project: **$PROJECT_NAME**
+          - Version: **$VERSION**
+          - Packaging: **bundle / fat JAR (zip64 enabled)**
+          EOF
+
+  check-release:
+    needs: [plan, build, check-image, publish-release]
+    if: >-
+      !cancelled() && needs.check-image.result == 'success' && (needs.publish-release.result == 'success' || (needs.publish-release.result == 'skipped' && needs.plan.outputs.complete == 'true'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - *checkout-workflow
+      - name: Check the published bundle against its exact digest
+        shell: bash
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          JAR: ${{ needs.plan.outputs.jar }}
+          EXPECTED_COMMIT: ${{ needs.plan.outputs.commit }}
+          EXPECTED_DIGEST: ${{ needs.build.outputs.sha256 || needs.plan.outputs.bundle_digest }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          digest=$(python3 .github/scripts/release_state.py --expected-commit "$EXPECTED_COMMIT" --check-release --expected-bundle "$EXPECTED_DIGEST" "$TAG")
+          gh release download "$TAG" --pattern "$JAR" --output "$RUNNER_TEMP/$JAR"
+          actual=$(sha256sum < "$RUNNER_TEMP/$JAR")
+          test "sha256:${actual%% *}" = "$digest"
+
+  promote-latest:
+    needs: [plan, check-image, check-release]
+    if: needs.check-release.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      expected: ${{ steps.latest.outputs.promote == 'true' && steps.latest.outputs.digest || steps.latest.outputs.previous }}
+    steps:
+      - *checkout-workflow
+      - name: Check whether latest can advance
+        id: latest
+        shell: bash
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          EXPECTED_COMMIT: ${{ needs.plan.outputs.commit }}
+          EXPECTED_IMAGE: ${{ needs.check-image.outputs.digest }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test -n "$EXPECTED_IMAGE"
+          python3 .github/scripts/release_state.py --expected-commit "$EXPECTED_COMMIT" --expected-image "$EXPECTED_IMAGE" --plan-latest "$TAG"
+
+      - name: Log in to GitHub Container Registry
+        if: steps.latest.outputs.promote == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        if: steps.latest.outputs.promote == 'true'
+        uses: docker/setup-buildx-action@v4
+
+      - name: Advance latest to the verified image
+        if: steps.latest.outputs.promote == 'true'
+        shell: bash
+        env:
+          IMAGE_DIGEST: ${{ steps.latest.outputs.digest }}
+        run: |
+          image="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          docker buildx imagetools create --tag "$image:latest" "$image@$IMAGE_DIGEST"
+
+  check-latest:
+    needs: [plan, promote-latest]
+    if: needs.promote-latest.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - *checkout-workflow
+      - name: Check latest after the promotion decision
+        shell: bash
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          EXPECTED_COMMIT: ${{ needs.plan.outputs.commit }}
+          EXPECTED_LATEST: ${{ needs.promote-latest.outputs.expected }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/release_state.py --expected-commit "$EXPECTED_COMMIT" --check-latest "$EXPECTED_LATEST" "$TAG"

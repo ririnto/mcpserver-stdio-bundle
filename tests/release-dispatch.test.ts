@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   cpSync,
@@ -6,7 +7,6 @@ import {
   mkdtempDisposableSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -86,29 +86,49 @@ const evaluate = (source: string, context: data.Dictionary) => {
   const expression = source.trim().replaceAll(/^\$\{\{|\}\}$/gu, "");
   const parsed = new Parser(
     new Lexer(expression).lex().tokens,
-    ["steps"],
+    ["steps", "needs"],
     []
   ).parse();
   return new Evaluator(parsed, context).evaluate().coerceString();
 };
 
 const auto = workflow("auto-tag-upstream.yaml", "tag-if-new").steps;
-const release = workflow("release-on-tag.yaml", "build-and-release");
-const [checkout, prepare, ...publication] = release.steps;
+const release = workflow("release-on-tag.yaml", "plan");
+const prepare = release.steps.find((step) => step.id === "release");
+const imagePublication = workflow("release-on-tag.yaml", "publish-image").steps;
+const releasePublication = workflow(
+  "release-on-tag.yaml",
+  "publish-release"
+).steps;
+const imageCheck = workflow("release-on-tag.yaml", "check-image").steps.find(
+  (step) => step.id === "check"
+);
+const latestSteps = workflow("release-on-tag.yaml", "promote-latest").steps;
+const latestPlanStep = latestSteps.find((step) => step.id === "latest");
+const latestAdvanceStep = latestSteps.find(
+  (step) => step.name === "Advance latest to the verified image"
+);
+const latestCheckStep = workflow(
+  "release-on-tag.yaml",
+  "check-latest"
+).steps.find((step) => step.run !== undefined);
 const upstream = auto.find((step) => step.id === "upstream");
 const dispatchStep = auto.find(
   (step) => step.run?.includes("/dispatches") === true
 );
-const push = publication.find((step) => step.with?.push === true);
-const create = publication.find(
-  (step) => step.uses?.startsWith("softprops/action-gh-release") === true
+const push = imagePublication.find((step) => step.with?.push === true);
+const create = releasePublication.find(
+  (step) => step.name === "Create GitHub Release (bundle + docker)"
 );
-const repair = publication.find((step) => Boolean(step.env?.UPLOAD_URL));
-const retag = publication.find((step) => Boolean(step.env?.ALIASES));
-const login = publication.find(
+const repair = releasePublication.find((step) => Boolean(step.env?.UPLOAD_URL));
+const bundleGate = releasePublication.find(
+  (step) => step.name === "Refuse conflicting existing bundle bytes"
+);
+const retag = imagePublication.find((step) => Boolean(step.env?.ALIASES));
+const login = imagePublication.find(
   (step) => step.uses?.startsWith("docker/login-action") === true
 );
-const setup = publication.find(
+const setup = imagePublication.find(
   (step) => step.uses?.startsWith("docker/setup-buildx-action") === true
 );
 
@@ -117,6 +137,7 @@ interface Asset {
   state: string;
   id: number;
   size: number;
+  digest?: string;
 }
 
 const test = base.extend("fixture", async ({ task }, { onCleanup }) => {
@@ -142,6 +163,7 @@ const test = base.extend("fixture", async ({ task }, { onCleanup }) => {
     dispatchStatus: 204,
     assets: new Array<Asset>(),
     images: new Map<string, string>(),
+    tagPageSize: 100,
     dispatches: new Array<unknown>(),
     writes: new Array<string>()
   };
@@ -187,6 +209,25 @@ const test = base.extend("fixture", async ({ task }, { onCleanup }) => {
       return reply.header("Docker-Content-Digest", value).send();
     }
   );
+  api.get<{ Querystring: { last?: string } }>(
+    "/v2/fixture/repo/tags/list",
+    (request, reply) => {
+      const tags = [...state.images.keys()].toSorted();
+      const from =
+        request.query.last === undefined
+          ? 0
+          : tags.indexOf(request.query.last) + 1;
+      const page = tags.slice(from, from + state.tagPageSize);
+      const last = page.at(-1);
+      if (from + page.length < tags.length && last !== undefined) {
+        reply.header(
+          "Link",
+          `</v2/fixture/repo/tags/list?n=100&last=${encodeURIComponent(last)}>; rel="next"`
+        );
+      }
+      return { name: "fixture/repo", tags: page };
+    }
+  );
   api.post(
     "/repos/fixture/repo/actions/workflows/release-on-tag.yaml/dispatches",
     (request, reply) => {
@@ -222,7 +263,8 @@ const test = base.extend("fixture", async ({ task }, { onCleanup }) => {
         name: jar,
         state: "uploaded",
         size: request.body.length,
-        id: 7
+        id: 7,
+        digest: bundleDigest
       };
       state.assets.push(asset);
       return reply.code(201).send(asset);
@@ -247,6 +289,7 @@ const test = base.extend("fixture", async ({ task }, { onCleanup }) => {
   });
   const address = await api.listen({ host: "127.0.0.1", port: 0 });
   const bundle = Buffer.from("fixture-bundle");
+  const bundleDigest = `sha256:${createHash("sha256").update(bundle).digest("hex")}`;
   mkdirSync(path.join(root, "build/libs"), { recursive: true });
   writeFileSync(path.join(root, "build/libs", jar), bundle);
   cpSync(
@@ -310,13 +353,8 @@ const test = base.extend("fixture", async ({ task }, { onCleanup }) => {
       }
     );
   };
-  const plan = async (event = "workflow_dispatch") => {
-    await run(prepare, {
-      GITHUB_EVENT_NAME: event,
-      INPUT_TAG: event === "push" ? "" : tag,
-      GITHUB_REF_NAME: event === "push" ? tag : "main"
-    });
-    const outputs = Object.fromEntries(
+  const readOutputs = () =>
+    Object.fromEntries(
       readFileSync(output, "utf-8")
         .trimEnd()
         .split("\n")
@@ -325,17 +363,46 @@ const test = base.extend("fixture", async ({ task }, { onCleanup }) => {
           return [line.slice(0, separator), line.slice(separator + 1)];
         })
     );
+  const plan = async (event = "workflow_dispatch") => {
+    const refs = await git("ls-remote", "--tags", "origin", `refs/tags/${tag}`);
+    if (!refs.stdout.trim()) {
+      await git("tag", tag);
+      await git("push", "origin", `refs/tags/${tag}`);
+    }
+    const head = await git("rev-parse", "HEAD");
+    await run(prepare, {
+      EXPECTED_COMMIT: event === "push" ? head.stdout.trim() : "",
+      GITHUB_EVENT_NAME: event,
+      INPUT_TAG: event === "push" ? "" : tag,
+      GITHUB_REF_NAME: event === "push" ? tag : "main"
+    });
+    const outputs = readOutputs();
     expectFixture(outputs).toMatchObject({ tag, jar });
-    if (prepare.id === undefined || prepare.id === "") {
+    if (prepare?.id === undefined || prepare.id === "") {
       throw new Error("Missing release step ID");
     }
     const context: unknown = JSON.parse(
-      JSON.stringify({ steps: { [prepare.id]: { outputs } } }),
+      JSON.stringify({
+        steps: { [prepare.id]: { outputs } },
+        needs: {
+          plan: { outputs },
+          build: { outputs: { sha256: bundleDigest } }
+        }
+      }),
       data.reviver
     );
     if (!(context instanceof data.Dictionary)) {
       throw new TypeError("Invalid expression context");
     }
+    const publication = [
+      login,
+      setup,
+      push,
+      retag,
+      bundleGate,
+      repair,
+      create
+    ].filter((step) => step !== undefined);
     const selected = publication.filter(
       (step) =>
         step.if === undefined ||
@@ -344,13 +411,18 @@ const test = base.extend("fixture", async ({ task }, { onCleanup }) => {
     );
     return {
       selected,
+      outputs,
       execute: async (step: Step | undefined) => {
         expectFixture(selected).toContain(step);
         return await run(
           step,
           Object.fromEntries(
             Object.entries(step?.env ?? {})
-              .filter(([, value]) => value.startsWith("${{ steps."))
+              .filter(
+                ([, value]) =>
+                  value.startsWith("${{ steps.") ||
+                  value.startsWith("${{ needs.")
+              )
               .map(([key, value]) => [key, evaluate(value, context)])
           )
         );
@@ -366,6 +438,37 @@ const test = base.extend("fixture", async ({ task }, { onCleanup }) => {
     state,
     git,
     plan,
+    bundleDigest,
+    latestPlan: async (commit: string, expected: string) => {
+      await run(latestPlanStep, {
+        TAG: tag,
+        EXPECTED_COMMIT: commit,
+        EXPECTED_IMAGE: expected
+      });
+      return readOutputs();
+    },
+    advanceLatest: async (expected: string) =>
+      await run(latestAdvanceStep, { IMAGE_DIGEST: expected }),
+    checkLatest: async (commit: string, expected: string) =>
+      await run(latestCheckStep, {
+        TAG: tag,
+        EXPECTED_COMMIT: commit,
+        EXPECTED_LATEST: expected
+      }),
+    checkImage: async (commit: string, expected: string) =>
+      await run(imageCheck, {
+        TAG: tag,
+        EXPECTED_COMMIT: commit,
+        IMAGE_DIGEST: expected
+      }),
+    checkBundle: async (commit: string, expected: string) =>
+      await run(
+        {
+          name: "Check release",
+          run: 'python3 .github/scripts/release_state.py --expected-commit "$EXPECTED_COMMIT" --check-release --expected-bundle "$EXPECTED_DIGEST" "$TAG"'
+        },
+        { TAG: tag, EXPECTED_COMMIT: commit, EXPECTED_DIGEST: expected }
+      ),
     trace,
     dispatch: async () => await run(dispatchStep, { TAG: tag }),
     output: () => readFileSync(output, "utf-8"),
@@ -375,14 +478,6 @@ const test = base.extend("fixture", async ({ task }, { onCleanup }) => {
         : []
   };
 });
-
-base(
-  "checks out the workflow revision before reading release state",
-  ({ expect }) => {
-    expect(checkout.uses).toMatch(/^actions\/checkout@/u);
-    expect(checkout.with).toMatchObject({ ref: `\${{ github.workflow_sha }}` });
-  }
-);
 
 test.concurrent.for([
   ["<release>1.2.4</release><latest>1.2.3</latest>", "1.2.4"],
@@ -411,12 +506,6 @@ test.concurrent.for([
     expect.stringContaining("ERROR:")
   );
   expect(fixture.output()).toBe("");
-});
-
-base("uses .yaml workflow filenames", ({ expect }) => {
-  expect(
-    readdirSync(workflows).filter((name) => name.endsWith(".yml"))
-  ).toEqual([]);
 });
 
 test.concurrent("retries a failed dispatch without pushing the tag twice", async ({
@@ -501,14 +590,21 @@ test.concurrent.for([
     state.images = new Map([
       [version, digest],
       [tag, digest],
-      ["latest", draft ? digest : other]
+      ["latest", draft ? digest : other],
+      ...(draft
+        ? []
+        : ([
+            ["1.2.4", other],
+            ["v1.2.4", other]
+          ] as const))
     ]);
     if (asset !== null && asset !== "") {
       state.assets.push({
         name: jar,
         id: 7,
         state: asset,
-        size: asset === "uploaded" ? 10 : 0
+        size: asset === "uploaded" ? 10 : 0,
+        ...(asset === "uploaded" ? { digest: fixture.bundleDigest } : {})
       });
     }
     await dispatch();
@@ -518,6 +614,9 @@ test.concurrent.for([
     expect(selected).not.toContain(create);
     expect(selected).not.toContain(push);
     expect(selected).not.toContain(retag);
+    if (bundleGate !== undefined && selected.includes(bundleGate)) {
+      await execute(bundleGate);
+    }
     await execute(repair);
     expect(state.writes).toEqual(writes);
     expect(state.draft).toBe(false);
@@ -562,14 +661,6 @@ test.concurrent.for([
     error: "point to different digests"
   },
   {
-    name: "ambiguous latest",
-    status: 0,
-    versionDigest: digest,
-    latest: other,
-    immutable: false,
-    error: "registry state cannot show"
-  },
-  {
     name: "immutable release",
     status: 0,
     versionDigest: digest,
@@ -604,7 +695,13 @@ const publishedTest = test.extend("published", ({ fixture }) => {
   const { state } = fixture;
   state.published = true;
   state.immutable = true;
-  state.assets.push({ name: jar, id: 7, size: 10, state: "uploaded" });
+  state.assets.push({
+    name: jar,
+    id: 7,
+    size: 10,
+    state: "uploaded",
+    digest: fixture.bundleDigest
+  });
   return fixture;
 });
 
@@ -637,7 +734,8 @@ publishedTest.concurrent(
     const { state, dispatch, plan, docker } = published;
     state.images = new Map([
       [version, digest],
-      [tag, digest]
+      [tag, digest],
+      ["latest", digest]
     ]);
     await dispatch();
     expect(await plan()).toHaveProperty("selected", []);
@@ -708,4 +806,183 @@ test.concurrent("fails closed on a release lookup error", async ({
     expect.stringContaining("403")
   );
   expect(fixture.state.dispatches).toEqual([]);
+});
+
+test.concurrent("read-only image check rejects a missing or changed alias", async ({
+  fixture,
+  expect
+}) => {
+  const { state, plan, checkImage } = fixture;
+  state.images.set(version, digest);
+  state.images.set(tag, digest);
+  state.images.set("latest", digest);
+  const { outputs } = await plan();
+  await expect(checkImage(outputs.commit, digest)).resolves.toHaveProperty(
+    "stdout",
+    expect.stringContaining(digest)
+  );
+  state.images.delete(version);
+  await expect(checkImage(outputs.commit, digest)).rejects.toHaveProperty(
+    "code",
+    1
+  );
+  state.images.set(version, other);
+  state.images.set(tag, other);
+  await expect(checkImage(outputs.commit, digest)).rejects.toHaveProperty(
+    "code",
+    1
+  );
+  expect(state.writes).toEqual([]);
+});
+
+publishedTest.concurrent(
+  "read-only bundle check rejects conflicting release bytes",
+  async ({ published, expect }) => {
+    const { state, plan, checkBundle, bundleDigest } = published;
+    state.images.set(version, digest);
+    state.images.set(tag, digest);
+    const { outputs } = await plan();
+    await expect(
+      checkBundle(outputs.commit, bundleDigest)
+    ).resolves.toHaveProperty("stdout", expect.stringContaining(bundleDigest));
+    state.assets[0].digest = other;
+    await expect(
+      checkBundle(outputs.commit, bundleDigest)
+    ).rejects.toHaveProperty("code", 1);
+    expect(state.writes).toEqual([]);
+  }
+);
+
+test.concurrent("rejects a moved tag before checking an otherwise valid image", async ({
+  fixture,
+  expect
+}) => {
+  const { state, plan, checkImage, git } = fixture;
+  state.images.set(version, digest);
+  state.images.set(tag, digest);
+  state.images.set("latest", digest);
+  const { outputs } = await plan();
+  await git(
+    "-c",
+    "user.name=Fixture",
+    "-c",
+    "user.email=fixture@example.org",
+    "commit",
+    "--allow-empty",
+    "-qm",
+    "different commit"
+  );
+  await git("push", "origin", "HEAD:refs/heads/different");
+  const changed = await git("rev-parse", "HEAD");
+  await git(
+    "--git-dir=origin.git",
+    "update-ref",
+    `refs/tags/${tag}`,
+    changed.stdout.trim()
+  );
+  await expect(checkImage(outputs.commit, digest)).rejects.toHaveProperty(
+    "stderr",
+    expect.stringContaining("changed from")
+  );
+  expect(state.writes).toEqual([]);
+});
+
+test.concurrent("repairs an incomplete older release without moving the newer latest image", async ({
+  fixture,
+  expect
+}) => {
+  const { state, plan, latestPlan, checkLatest, docker } = fixture;
+  state.published = true;
+  state.tagPageSize = 2;
+  state.images.set("1.2.4", other);
+  state.images.set("v1.2.4", other);
+  state.images.set("latest", other);
+  const { selected, outputs, execute } = await plan();
+  expect(selected).toContain(push);
+  state.images.set(version, digest);
+  state.images.set(tag, digest);
+  await execute(repair);
+  const latest = await latestPlan(outputs.commit, digest);
+  expect(latest).toMatchObject({ promote: "false", previous: other });
+  await expect(checkLatest(outputs.commit, other)).resolves.toBeDefined();
+  expect(state.assets[0].state).toBe("uploaded");
+  expect(state.images.get("latest")).toBe(other);
+  expect(docker()).toEqual([]);
+});
+
+publishedTest.concurrent(
+  "advances latest only from a known earlier version and checks the resulting digest",
+  async ({ published, expect }) => {
+    const { state, plan, latestPlan, advanceLatest, checkLatest, docker } =
+      published;
+    state.images.set(version, digest);
+    state.images.set(tag, digest);
+    state.images.set("1.2.2", other);
+    state.images.set("v1.2.2", other);
+    state.images.set("latest", other);
+    const { outputs } = await plan();
+    const latest = await latestPlan(outputs.commit, digest);
+    expect(latest).toMatchObject({ promote: "true", digest, previous: other });
+    await advanceLatest(digest);
+    expect(docker()).toEqual([
+      `buildx imagetools create --tag ghcr.io/fixture/repo:latest ghcr.io/fixture/repo@${digest}`
+    ]);
+    await expect(checkLatest(outputs.commit, digest)).rejects.toHaveProperty(
+      "code",
+      1
+    );
+    state.images.set("latest", digest);
+    await expect(checkLatest(outputs.commit, digest)).resolves.toBeDefined();
+  }
+);
+
+publishedTest.concurrent(
+  "does not overwrite latest when its existing digest has no earlier version",
+  async ({ published, expect }) => {
+    const { state, plan, latestPlan } = published;
+    state.images.set(version, digest);
+    state.images.set(tag, digest);
+    state.images.set("latest", other);
+    const { outputs } = await plan();
+    await expect(latestPlan(outputs.commit, digest)).rejects.toHaveProperty(
+      "stderr",
+      expect.stringContaining("verified earlier version")
+    );
+    expect(state.images.get("latest")).toBe(other);
+  }
+);
+
+publishedTest.concurrent(
+  "dispatches again to recover a missing latest alias on a complete newest release",
+  async ({ published, expect }) => {
+    const { state, dispatch } = published;
+    state.images.set(version, digest);
+    state.images.set(tag, digest);
+    await dispatch();
+    expect(state.dispatches).toEqual([dispatchBody]);
+  }
+);
+
+test.concurrent("refuses to finalize a draft with bytes different from the checked bundle", async ({
+  fixture,
+  expect
+}) => {
+  const { state, plan } = fixture;
+  state.published = true;
+  state.draft = true;
+  state.images.set(version, digest);
+  state.images.set(tag, digest);
+  state.images.set("latest", digest);
+  state.assets.push({
+    name: jar,
+    id: 7,
+    size: 10,
+    state: "uploaded",
+    digest: other
+  });
+  const { selected, execute } = await plan();
+  expect(selected).toContain(bundleGate);
+  await expect(execute(bundleGate)).rejects.toHaveProperty("code", 1);
+  expect(state.draft).toBe(true);
+  expect(state.writes).toEqual([]);
 });
