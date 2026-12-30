@@ -57,8 +57,11 @@ jobs:
               if [ "$complete" = true ]; then
                 aliases_complete=$(python3 .github/scripts/release_state.py --aliases-only "$TAG")
                 if [ "$aliases_complete" = true ]; then
-                  echo "Release $TAG already has its bundle and versioned image tags"
-                  exit 0
+                  latest_needed=$(python3 .github/scripts/release_state.py --latest-needed "$TAG")
+                  if [ "$latest_needed" = false ]; then
+                    echo "Release $TAG already has its bundle and versioned image tags"
+                    exit 0
+                  fi
                 fi
               fi
               ;;
